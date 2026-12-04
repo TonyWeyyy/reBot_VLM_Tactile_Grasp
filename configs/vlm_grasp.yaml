@@ -1,0 +1,87 @@
+# Unified Phase 3 configuration: VLM Physical-Property Reasoning + 6-Level Tactile Force Control
+# Switch backend in ONE line below (or via CLI `--backend local|dashscope|gemini|mock`).
+
+vlm:
+  # Active backend: "local" | "dashscope" | "gemini" | "mock"
+  active_backend: "local"
+
+  # Shared inference settings
+  timeout_s: 45.0
+  temperature: 0.1
+  max_tokens: 700
+  max_image_side: 768          # Resize longest edge before sending to VLM (fast + crisp)
+  jpeg_quality: 88
+  draw_som_boxes: true         # Draw numbered Set-of-Mark [#0, #1, ...] candidate boxes on RGB
+
+  backends:
+    # 1) Local RTX 4090D 48GB deployment (DEFAULT: Qwen3-VL-32B 4-bit / AWQ / Ollama / vLLM)
+    #    Start server via: bash scripts/start_local_qwen3_vl_32b.sh
+    local:
+      provider: "openai_compat"
+      # vLLM default: http://127.0.0.1:8000/v1  |  Ollama default: http://127.0.0.1:11434/v1
+      base_url: "http://127.0.0.1:8000/v1"
+      model: "QuantTrio/Qwen3-VL-32B-Instruct-AWQ"  # Official FP8: "Qwen/Qwen3-VL-32B-Instruct-FP8" | Ollama: "qwen3-vl:32b"
+      api_key_env: "LOCAL_VLM_API_KEY"
+      default_api_key: "EMPTY"
+      enable_thinking: false                    # Disable long CoT tokens for fast <1.5s robot control
+
+    # 2) Alibaba Cloud Bailian / DashScope Qwen-VL (China Beijing or Singapore Intl)
+    dashscope:
+      provider: "openai_compat"
+      # China Mainland: https://dashscope.aliyuncs.com/compatible-mode/v1
+      # Singapore Intl: https://dashscope-intl.aliyuncs.com/compatible-mode/v1
+      base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      model: "qwen3-vl-plus"                    # Or "qwen3-vl-flash" / "qwen2.5-vl-32b-instruct"
+      api_key_env: "DASHSCOPE_API_KEY"
+      enable_thinking: false
+
+    # 3) Google Gemini API (official `google-genai` Interactions API)
+    gemini:
+      provider: "gemini"
+      model: "gemini-4-hydrogen"                # Fast multimodal frontier model (or "gemini-4-neon")
+      api_key_env: "GEMINI_API_KEY"
+
+    # 4) Offline heuristic mock backend (zero GPU/network required, ideal for tests & dry demos)
+    mock:
+      provider: "mock"
+      model: "mock-physics-v1"
+
+# Tactile policy mapping & closed-loop safety guardrails
+policy:
+  # Always clamp VLM force multiplier into safe physical bounds
+  min_force_multiplier: 0.70
+  max_force_multiplier: 1.35
+  # Automatically enable 2 cm micro test-lift whenever weight/contents are uncertain or fragility <= 3
+  auto_enable_test_lift: true
+  default_test_lift_distance_m: 0.02
+  default_test_lift_duration_s: 0.8
+  default_test_lift_observe_s: 0.35
+  default_max_escalations: 3
+  # Safety ceiling overrides (never allow VLM to command above calibrated hard hardware limits)
+  hard_max_target_force: 9500.0
+  hard_max_peak_taxel: 1350.0
+  hard_max_torque_nm: 6.0
+
+# Persistent experience memory (learns true weight/stiffness across grasps)
+memory:
+  enabled: true
+  path: "data/grasp_memory.json"
+  max_prompt_examples: 4
+  use_memory_bias: true        # Blend prior real tactile success force into initial plan
+
+# Interactive Web Console (multi-turn VLM chat + RGB / Depth / Tactile / Gripper Pose streams)
+web:
+  host: "127.0.0.1"
+  port: 8088
+  stream_fps: 15.0
+  jpeg_quality: 82
+  default_dry_run: false
+  require_confirmation: true
+
+# Standalone hardware config (external heavy weights & compiled SDKs are referenced inside
+# configs/robot_hardware.yaml without copying large files)
+integration:
+  hardware_config: "configs/robot_hardware.yaml"
+  rebot_grasp_root: "../rebot_grasp"
+  rebot_grasp_config: "configs/robot_hardware.yaml"
+  tactile_config: "../rebot_tactile/configs/tactile_default.yaml"

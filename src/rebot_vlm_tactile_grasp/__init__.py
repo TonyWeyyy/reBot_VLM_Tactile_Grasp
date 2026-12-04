@@ -1,0 +1,67 @@
+"""rebot_vlm_tactile_grasp: Standalone multi-turn VLM + RGB-D + 6-level adaptive tactile grasping."""
+
+from .backends import (
+    GeminiBackend,
+    MockVLMBackend,
+    OpenAICompatBackend,
+    VLMBackend,
+    create_vlm_backend,
+    draw_som_candidates,
+    encode_image_to_jpeg_bytes,
+)
+from .config import (
+    BackendEndpointConfig,
+    MemoryConfig,
+    PolicyConfig,
+    VLMGraspConfig,
+    WebServerConfig,
+    default_config_path,
+)
+from .memory import GraspMemoryStore, normalize_object_key
+from .pipeline import ChatTurnPlanResult, VLMGraspPlanResult, VLMTactileGraspPipeline
+from .policy import ForcePolicyMapper
+from .schemas import (
+    CandidateObject,
+    ChatMessage,
+    ConversationalActionPlan,
+    ForcePolicyPlan,
+    GraspMemoryEntry,
+    PhysicalGraspAssessment,
+    assessment_json_schema,
+    conversational_plan_json_schema,
+    extract_json_object,
+)
+
+__version__ = "0.2.0"
+
+__all__ = [
+    "__version__",
+    "VLMGraspConfig",
+    "BackendEndpointConfig",
+    "PolicyConfig",
+    "MemoryConfig",
+    "WebServerConfig",
+    "default_config_path",
+    "CandidateObject",
+    "ChatMessage",
+    "ConversationalActionPlan",
+    "PhysicalGraspAssessment",
+    "ForcePolicyPlan",
+    "GraspMemoryEntry",
+    "assessment_json_schema",
+    "conversational_plan_json_schema",
+    "extract_json_object",
+    "VLMBackend",
+    "OpenAICompatBackend",
+    "GeminiBackend",
+    "MockVLMBackend",
+    "create_vlm_backend",
+    "draw_som_candidates",
+    "encode_image_to_jpeg_bytes",
+    "ForcePolicyMapper",
+    "GraspMemoryStore",
+    "normalize_object_key",
+    "VLMGraspPlanResult",
+    "ChatTurnPlanResult",
+    "VLMTactileGraspPipeline",
+]

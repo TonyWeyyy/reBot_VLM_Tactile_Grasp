@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>reBot VLM Tactile Studio — 多轮大模型触觉抓取控制台</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot" id="connDot"></div>
+      <div>
+        <div class="brand-title">reBot VLM Tactile Studio</div>
+        <div class="brand-sub">B601-RS 6-DoF · Dual SEN0705 4×8 · RGB-D · Multi-Turn VLM</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <span class="pill" id="modeBadge">INITIALIZING</span>
+      <span class="pill pill-status" id="statusBadge">READY</span>
+      <span class="pill pill-dim" id="vlmHealthBadge" title="大模型服务连接状态">VLM 检测中</span>
+      <span class="pill pill-dim" id="fpsBadge">0.0 FPS</span>
+
+      <label class="ctrl-group">
+        <span>VLM 后端</span>
+        <select id="backendSelect">
+          <option value="local">local (Qwen3-VL-32B)</option>
+          <option value="dashscope">dashscope</option>
+          <option value="gemini">gemini</option>
+          <option value="mock">mock</option>
+        </select>
+      </label>
+
+      <label class="toggle-chip" title="开启后只做视觉与位姿规划，不驱动真实机械臂">
+        <input type="checkbox" id="dryRunToggle" />
+        <span>Dry-Run</span>
+      </label>
+
+      <label class="toggle-chip" title="每次执行机械臂动作前需要点击确认">
+        <input type="checkbox" id="confirmToggle" checked />
+        <span>动作前确认</span>
+      </label>
+
+      <button class="btn btn-warn" id="btnSafeHome" title="平滑回到安全归零位（保持服务运行）">
+        安全归位
+      </button>
+      <button class="btn btn-danger" id="btnShutdown" title="安全归零机械臂并关闭本网页服务">
+        安全停机退出
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- Left 2x2 live telemetry & visual streams -->
+    <section class="monitor-grid">
+      <!-- 1. Live RGB Camera -->
+      <article class="panel">
+        <div class="panel-head">
+          <h2>RGB 实时相机画面</h2>
+          <span class="panel-meta" id="detCount">0 个目标</span>
+        </div>
+        <div class="stream-wrap">
+          <img id="rgbStream" src="/stream/rgb" alt="RGB Live Stream" />
+        </div>
+        <div class="chip-bar" id="detChips">
+          <span class="muted">等待检测物体…</span>
+        </div>
+      </article>
+
+      <!-- 2. Live Depth Map -->
+      <article class="panel">
+        <div class="panel-head">
+          <h2>RGB-D 深度图画面</h2>
+          <span class="panel-meta">Metric ColorMap</span>
+        </div>
+        <div class="stream-wrap">
+          <img id="depthStream" src="/stream/depth" alt="Depth Live Stream" />
+        </div>
+        <div class="panel-foot-row">
+          <span class="muted">近红远蓝 · 叠加目标中心深度距离</span>
+          <span class="mono" id="plannerTag">Planner: —</span>
+        </div>
+      </article>
+
+      <!-- 3. Live Dual 4x8 Tactile Heatmap -->
+      <article class="panel">
+        <div class="panel-head">
+          <h2>双指 4×8 触觉热力图</h2>
+          <div class="preset-pills" id="presetBar">
+            <button data-preset="ultra_fragile">L1</button>
+            <button data-preset="fragile">L2</button>
+            <button data-preset="soft">L3</button>
+            <button data-preset="standard">L4</button>
+            <button data-preset="heavy">L5</button>
+            <button data-preset="firm">L6</button>
+          </div>
+        </div>
+        <div class="stream-wrap">
+          <img id="tactileStream" src="/stream/tactile" alt="Tactile Heatmap Stream" />
+        </div>
+        <div class="sparkline-row">
+          <div class="tactile-kpis">
+            <span>总力 <strong class="mono" id="kpiTotalF">0</strong></span>
+            <span>峰值 <strong class="mono" id="kpiPeakF">0</strong></span>
+            <span>均衡 <strong class="mono" id="kpiBalance">0.00</strong></span>
+          </div>
+          <svg id="forceSparkline" viewBox="0 0 260 36" preserveAspectRatio="none">
+            <polyline id="forceLine" fill="none" stroke="#38bdf8" stroke-width="2" points="" />
+          </svg>
+        </div>
+      </article>
+
+      <!-- 4. Live Gripper & 6-DoF Pose Telemetry -->
+      <article class="panel pose-panel">
+        <div class="panel-head">
+          <h2>夹爪与 6-DoF 末端位姿</h2>
+          <div class="mini-actions">
+            <button class="btn btn-sm" id="btnMoveReady">回准备位</button>
+            <button class="btn btn-sm" id="btnRelease">松开夹爪</button>
+          </div>
+        </div>
+
+        <div class="pose-grid">
+          <div class="metric-box">
+            <div class="metric-label">TCP 位置 (Base, m)</div>
+            <div class="pose-values mono">
+              <span>X <b id="tcpX">+0.300</b></span>
+              <span>Y <b id="tcpY">+0.000</b></span>
+              <span>Z <b id="tcpZ">+0.300</b></span>
+            </div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">TCP 姿态 (RPY, deg)</div>
+            <div class="pose-values mono">
+              <span>R <b id="tcpR">0.0°</b></span>
+              <span>P <b id="tcpP">40.1°</b></span>
+              <span>Y <b id="tcpYaw">0.0°</b></span>
+            </div>
+          </div>
+        </div>
+
+        <div class="gripper-box">
+          <div class="gripper-top">
+            <span class="metric-label">柔性夹爪状态</span>
+            <span class="hold-tag" id="holdBadge">OPEN / IDLE</span>
+          </div>
+          <div class="jaw-bar-wrap">
+            <div class="jaw-bar" id="jawBar" style="width: 88%"></div>
+          </div>
+          <div class="gripper-stats mono">
+            <span>开合: <b id="gripMm">80.0</b> mm</span>
+            <span>转角: <b id="gripRad">5.00</b> rad</span>
+            <span>力矩: <b id="gripTq">0.00</b> Nm</span>
+            <span>持物: <b id="heldObj">无</b></span>
+          </div>
+        </div>
+
+        <div class="joints-strip" id="jointsStrip">
+          <div class="joint-pill"><span>J1</span><b class="mono">0.0°</b></div>
+          <div class="joint-pill"><span>J2</span><b class="mono">0.0°</b></div>
+          <div class="joint-pill"><span>J3</span><b class="mono">0.0°</b></div>
+          <div class="joint-pill"><span>J4</span><b class="mono">0.0°</b></div>
+          <div class="joint-pill"><span>J5</span><b class="mono">0.0°</b></div>
+          <div class="joint-pill"><span>J6</span><b class="mono">0.0°</b></div>
+        </div>
+
+        <div class="planned-poses-box">
+          <div class="metric-label">当前规划目标位姿 (Pregrasp / Grasp / Place)</div>
+          <div class="planned-list mono" id="plannedPosesList">
+            <span class="muted">等待大模型生成抓取/放置规划…</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Dedicated Real-Time AnyGrasp / SideCup 3D Point Cloud & Candidate Grippers Stream -->
+      <article class="panel panel-wide">
+        <div class="panel-head">
+          <h2>实时 AnyGrasp 3D 点云与候选夹爪位姿</h2>
+          <div class="mini-actions">
+            <label class="toggle-chip" title="后台实时运行 AnyGrasp 并叠加 Top-20 候选夹爪">
+              <input type="checkbox" id="liveAnygraspToggle" checked />
+              <span>实时 AnyGrasp</span>
+            </label>
+            <button class="btn btn-sm" id="btnPcLeft" title="向左旋转视角">⟲ 左转</button>
+            <button class="btn btn-sm" id="btnPcRight" title="向右旋转视角">⟳ 右转</button>
+            <button class="btn btn-sm" id="btnPcTop" title="正俯视">俯视</button>
+            <button class="btn btn-sm" id="btnPcReset" title="重置默认 3D 视角">重置</button>
+            <span class="panel-meta mono" id="pcMetaBadge">实时流加载中…</span>
+          </div>
+        </div>
+        <div class="stream-wrap stream-wrap-wide">
+          <img id="pointcloudImg" src="/stream/pointcloud" alt="Live AnyGrasp 3D Point Cloud Stream" />
+        </div>
+        <div class="panel-foot-row">
+          <span class="muted">实时点云 + Top-20 候选夹爪（蓝→黄→红=分数从低到高 · 亮绿=最优/选中夹爪 · 黄叉=放置点）</span>
+          <span class="mono" id="pcTimeBadge">—</span>
+        </div>
+      </article>
+    </section>
+
+    <!-- Right full-height Multi-turn VLM Chat & Action Approval Console -->
+    <aside class="chat-column">
+      <div class="chat-header">
+        <div>
+          <h2>大模型多轮交互控制</h2>
+          <div class="muted small" id="modelLabel">Model: —</div>
+        </div>
+        <div class="mini-actions">
+          <button class="btn btn-sm" id="btnMemory">记忆 (<span id="memCount">0</span>)</button>
+          <button class="btn btn-sm" id="btnClearChat">清空对话</button>
+        </div>
+      </div>
+
+      <div class="chat-messages" id="chatMessages">
+        <div class="msg msg-assistant">
+          <div class="msg-meta">VLM 助手 · 就绪</div>
+          <div class="msg-body">
+            你好！你可以和我持续多轮对话来查看画面、调整力度并控制机械臂完成<strong>抓取、搬运与放置</strong>。<br />
+            试试问我「桌子上有什么？」，或者直接说「轻轻把纸杯抓起来放到盘子里」。
+          </div>
+        </div>
+      </div>
+
+      <!-- Sticky VLM Action Proposal Confirmation Card -->
+      <div class="approval-card hidden" id="approvalCard">
+        <div class="approval-head">
+          <span class="approval-badge" id="apActionBadge">GRASP</span>
+          <span class="approval-title" id="apTitle">待确认动作计划</span>
+        </div>
+        <div class="approval-details" id="apDetails"></div>
+        <div class="approval-buttons">
+          <button class="btn btn-success" id="btnApprovePlan">确认执行</button>
+          <button class="btn btn-ghost" id="btnCancelPlan">取消</button>
+        </div>
+      </div>
+
+      <!-- Quick natural-language prompts -->
+      <div class="quick-prompts">
+        <button class="quick-btn" data-msg="看看桌子上有哪些物体？">看看桌子上有什么</button>
+        <button class="quick-btn" data-msg="轻轻拿走纸杯">轻轻拿走纸杯</button>
+        <button class="quick-btn" data-msg="把纸杯轻轻抓起来放到盘子里">纸杯放到盘子里</button>
+        <button class="quick-btn" data-msg="力度再轻一点重试">力度再轻一点</button>
+        <button class="quick-btn" data-msg="把当前物体放到左边10厘米处">放到左边10cm</button>
+        <button class="quick-btn" data-msg="回到观察准备位">回到准备位</button>
+      </div>
+
+      <form class="chat-input-bar" id="chatForm">
+        <textarea
+          id="chatInput"
+          rows="2"
+          placeholder="输入自然语言指令（如：把纸杯轻轻放到银色盘子里 / 再轻一点 / 看看现在夹得稳不稳）… Enter 发送"
+        ></textarea>
+        <button type="submit" class="btn btn-primary" id="btnSend">发送</button>
+      </form>
+
+      <!-- Collapsible real-time event log -->
+      <details class="log-drawer">
+        <summary>实时系统日志</summary>
+        <div class="log-list mono" id="activityLog"></div>
+      </details>
+    </aside>
+  </main>
+
+  <!-- In-page Toast Notification -->
+  <div class="toast hidden" id="toastBox"></div>
+
+  <!-- In-page Confirmation Modal (never blocked by browser popup suppression) -->
+  <div class="modal hidden" id="confirmModal">
+    <div class="modal-card modal-confirm">
+      <div class="modal-head">
+        <h3 id="confirmTitle">操作确认</h3>
+      </div>
+      <div class="modal-body" id="confirmBody"></div>
+      <div class="confirm-actions">
+        <button class="btn btn-ghost" id="btnConfirmCancel">取消</button>
+        <button class="btn btn-danger" id="btnConfirmOk">确认执行</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Memory modal -->
+  <div class="modal hidden" id="memoryModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>触觉抓取经验记忆 (GraspMemoryStore)</h3>
+        <div class="mini-actions">
+          <button class="btn btn-sm btn-danger" id="btnClearMemory">清空记忆</button>
+          <button class="btn btn-sm" id="btnCloseMemory">关闭</button>
+        </div>
+      </div>
+      <div class="modal-body" id="memoryList"></div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

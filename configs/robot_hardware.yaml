@@ -1,0 +1,363 @@
+# Standalone hardware, camera, perception, placement & 6-level tactile config.
+# Large model weights, compiled SDKs, and hand-eye calibration .npz files are referenced
+# directly via relative/absolute paths (zero duplicated disk space).
+
+camera:
+  type: orbbec_gemini2
+  serial: null
+  color_width: 1280
+  color_height: 720
+  fps: 30
+
+calibration:
+  calibration_dir: "../rebot_grasp/config/calibration"
+  aruco:
+    marker_length_m: 0.1
+    dict_id: 0
+    target_marker_id: 0
+  hand_eye_method: TSAI
+  hand_eye_compensation_m:
+    x: -0.015
+    y: 0.0
+    z: 0.015
+
+detection:
+  conf_threshold: 0.2
+  iou_threshold: 0.45
+
+robot:
+  repo_root: "../rebot_grasp/sdk/reBotArm_control_py"
+  gripper:
+    dm:
+      angle_open: 5.0
+      counterclockwise: true
+      tau_max: 1.5
+      close_torque: 1.0
+      default_force: 0.30
+      post_contact_close_angle: 0.0
+      hard_stop_angle: 0.05
+      stall_vel: 0.05
+      contact_torque_ratio: 0.45
+      post_contact_timeout_s: 0.30
+      debug: false
+    rs:
+      angle_open: 5.0
+      counterclockwise: false
+      tau_max: 1.5
+      close_torque: 1.5
+      default_force: 0.8
+      # 首次接触后额外闭合 0.20 rad；允许范围：0.0～0.30 rad，超出范围会在初始化时直接报错。
+      post_contact_close_angle: 0.20
+      # 实测（RS + 柔性夹爪）：空夹机械限位在 pos≈-0.75，留 0.10 rad 余量。
+      hard_stop_angle: -0.65
+      stall_vel: 0.20
+      # 接触扭矩阈值 = contact_torque_ratio * |close_torque|（若 close_torque 降到 0.6，建议改回 0.45）
+      contact_torque_ratio: 0.35
+      post_contact_timeout_s: 0.30
+      debug: false
+  ready_pose:
+    x: 0.3
+    y: 0.0
+    z: 0.3
+    roll: 0.0
+    pitch: 0.7
+    yaw: 0.0
+    duration: 3.0
+
+yolo:
+  model_name: "../rebot_grasp/models/yoloe-26l-seg.pt"
+  device: "cuda:0"
+  use_world: true
+  custom_classes:
+    - "red block"
+    - "red cube"
+    - "red square"
+    - "red lego"
+    - "red toy"
+    - "toy"
+    - "box"
+    - "container"
+    - "tray"
+    - "bowl"
+    - "silver plate"
+    - "metal container"
+    - "yellow banana"
+    - "water_bottle"
+    - "light blue coffee cup"
+    - "cup"
+    - "green object"
+    - "tool"
+
+grasp_pipeline:
+  infer_every_live: 3
+  grasp:
+    # 可选 graspnet / anygrasp；命令行 --estimator 可覆盖此值。
+    estimator: anygrasp
+    depth_quantile: 0.5
+    # 触发规划时连续采集多帧做非零深度中值融合，抑制瞬时噪点与空洞（1=禁用融合）
+    depth_fusion_frames: 3
+    pregrasp_offset_m: 0.080
+    insertion_depth_m: 0.02
+    min_base_z_m: 0.01
+    # 候选 IK 预检上限与轨迹时长
+    max_ik_candidates: 20
+    # 普通 OBB 抓取进给方向：camera_z（沿光轴/桌面垂直，避免视野边缘透视倾斜）或 ray（沿射线）
+    ordinary_approach_mode: "camera_z"
+    pregrasp_duration_s: 2.5
+    grasp_duration_s: 2.0
+    retreat_duration_s: 2.0
+    ready_duration_s: 3.0
+  # 竖放空心杯/纸杯专用斜侧抱抓规划器（避免 AnyGrasp 从正上方误捏杯口薄壁碰倒纸杯）
+  upright_side_grasp:
+    enabled: true
+    classes:
+      - "cup"
+      - "paper cup"
+      - "coffee cup"
+      - "light blue coffee cup"
+      - "mug"
+    min_upright_height_m: 0.055        # 低于 5.5 cm 视为横放，自动回退 AnyGrasp
+    grasp_height_ratio: 0.52           # 抓取高度位于杯身中部（避开脆弱杯口与桌面）
+    min_grasp_z_m: 0.042               # 保护软指与导轨不碰桌面
+    pregrasp_offset_m: 0.090           # 沿进给反方向退后 9 cm 预抓取，水平滑入抱抓杯身
+    retreat_offset_m: 0.100            # 抓稳后竖直向上抬升 10 cm（不在桌面拖拽）
+    pitch_candidates_rad: [0.35, 0.50, 0.65, 0.80]  # 优先最平缓的斜侧抱抓，自动按 IK 可达性顺延
+    sensor_pad_offset_m: 0.0171        # 精确 CAD 实测：SEN0705 4x8 感应区中心在 URDF gripper_end 前方 +1.71 cm（指尖 +2.86 cm）
+    radial_bias_m: -0.010              # 真机实测折中微调（-0.028 偏浅约 1~1.5 cm，-0.010 让杯壁正落指尖 0~23 mm 感应垫正中）
+
+graspnet:
+  checkpoint: "../rebot_grasp/sdk/graspnet-baseline/checkpoints/checkpoint-rs.tar"
+  num_point: 20000
+  collision_thresh: 0.01
+  min_depth: 0.05
+  max_depth: 1.0
+  top_k: 50
+  target_class: null
+  target_margin_px: 12
+  target_expand_ratio: 1.35
+
+# AnyGrasp（2026-07 之后的新版 SDK：create_detector + steering 参数）
+# 权重、gsnet.so 和本机 license 不随源码分发，安装步骤见 AnyGrasp升级操作手册.md。
+anygrasp:
+  sdk_root: "../rebot_grasp/sdk/anygrasp_sdk"
+  checkpoint: "log/checkpoint_detection.tar"  # 相对于 grasp_detection/
+  # 与 drivers/robot/grasp_driver.py 的 GRIPPER_MAX_DISTANCE_M=0.09 对齐。
+  max_gripper_width: 0.09
+  # 碰撞模型的手指高度；沿用 SDK 默认初值，真机前按夹爪模型复核。
+  gripper_height: 0.03
+
+  min_depth: 0.05
+  max_depth: 1.0
+  max_input_points: 100000
+  point_seed: 0
+  min_region_points: 300
+  dense_grasp: false
+  collision_detection: true  # 代码强制 true，不允许为真机关闭
+  score_threshold: 0.0       # 先观察原始分数分布，再用 A/B 数据调整
+  top_k: 20
+  target_margin_px: 12
+  target_expand_ratio: 1.35
+  # 优先使用 YOLO 分割掩膜（适度膨胀）做 region_steering；点数不足时自动回退到扩展 bbox
+  use_mask_steering: true
+  mask_dilate_px: 10
+
+  # 第一阶段保守限制：只取接近竖直向下的候选。base 系还会再检查一次。
+  # 相机-only 无机械臂位姿时使用 [0,0,1]（Gemini 2 光轴朝下指向桌面）。
+  preferred_approach_cam: [0.0, 0.0, 1.0]
+  approach_thresh_deg: 45.0
+
+  # 相机系区域：结合实拍点云调整，排除机械臂本体、支架和桌外背景。
+  lims: [-0.25, 0.25, -0.25, 0.25, 0.10, 0.80]
+
+  safety:
+    width_margin_m: 0.003
+    max_tilt_deg: 45.0
+    downward_base: [0.0, 0.0, -1.0]
+    # 保守初始 base 工作区（米），不是通用标定值；按桌面和臂展复核。
+    # pregrasp、grasp、retreat、最终指尖和抓取中心都必须落在范围内。
+    base_workspace_min: [0.10, -0.25, 0.01]
+    base_workspace_max: [0.6,  0.25, 0.45]  # dry-run 阶段性扩展；真机前按可达性复核
+
+# AnyGrasp 抓取放置
+place:
+  container_class: "box"
+
+  # base 坐标系下的 TCP 释放高度，不是相对容器底部的距离
+  height_m: 0.10
+
+  # 先到容器上方预放置点，再下降 8 cm 到释放点；释放后同样先垂直退回 pre-place 再回 ready
+  pre_place_offset_m: 0.08
+  retract_to_pre_place: true
+
+  # 容器 XY 优先使用分割掩膜质心（减少斜视/遮挡时的框中心偏移）
+  use_mask_centroid: true
+
+  # 固定放置姿态
+  orientation_rpy: [0.0, 0.7, 0.0]
+
+  # 容器掩膜有效深度的分位数
+  container_depth_quantile: 0.5
+
+  # 轨迹时长
+  pregrasp_duration_s: 1.0    # 空爪接近
+  grasp_duration_s: 1.0       # 插入抓取
+  retreat_duration_s: 1.5     # 带物体回撤
+  ready_duration_s: 2.0       # 带物体回 ready
+  pre_place_duration_s: 2.0   # 带物体前往容器
+  place_duration_s: 1.0       # 下降放置与释放后抬升
+  release_wait_s: 0.5         # 松爪后的额外等待
+
+# 双指触觉闭环抓取 (DFRobot SEN0705 4x8 + rebot_tactile SDK)
+tactile:
+  enabled: true
+  left_port: "/dev/tactile_left"
+  right_port: "/dev/tactile_right"   # 单指测试时填 null
+  left_addr: 1
+  right_addr: 1
+  baudrate: 115200
+  sample_rate_hz: 50
+  threshold: 20
+
+  # 方向校准确认：col 0 = 指尖, col 7 = 指根（真机已实测确认）
+  left_flip_length: false
+  left_flip_width: false
+  right_flip_length: false
+  right_flip_width: false
+
+  # 左右指灵敏度增益配平（2026-12-04 6 步实测标定，应用后 standard 左右偏心降至 +0.024）
+  left_gain: 1.1529
+  right_gain: 0.8673
+
+  # 可选物理力 (ADC <-> 牛顿 N) 多点标定曲线（由 07_calibrate_thresholds.py 第 4 步生成）
+  force_calibration: null
+
+  mock: false
+  preset: "standard"                 # 6 级预设: ultra_fragile / fragile / soft / standard / heavy / firm
+  enable_slip_guard: true            # 抬臂与搬运期间后台 50 Hz 主动防滑
+  fallback_on_error: true            # 传感器未插或串口异常时自动安全回退原版 GraspDriver
+
+  # 抓稳后可选 2 cm 试探性微抬 + 滑移自动升档（设为 true 开启；对未知重量/满空瓶尤为有效）
+  test_lift:
+    enabled: true
+    lift_distance_m: 0.02
+    lift_duration_s: 0.8
+    hold_observe_s: 0.35
+    max_escalations: 3
+    escalate_by_preset: true
+
+  # 已按装机精细交互标定 + 纸杯真机实抓零变形调优 (2026-12-04, TPU 95A 软指 + 0.5 mm PU 防滑贴)
+  # 6 级标准化力控谱系（ultra_fragile -> fragile -> soft -> standard -> heavy -> firm）
+  preset_profiles:
+    ultra_fragile:
+      touch_force_threshold: 45.0
+      target_force: 180.0
+      max_peak_taxel: 110.0
+      max_hold_force: 360.0
+      max_torque_nm: 0.8
+      approach_step_mm: 0.7
+      fine_step_mm: 0.08
+      approach_pos_lead_mm: 4.5
+      max_pos_lead_mm: 1.4
+      kp_scale: 0.60
+      slip_recovery_step_mm: 0.10
+      max_slip_recoveries: 3
+    fragile:
+      touch_force_threshold: 60.0
+      target_force: 260.0
+      max_peak_taxel: 140.0
+      max_hold_force: 500.0
+      max_torque_nm: 1.2
+      approach_step_mm: 0.9
+      fine_step_mm: 0.12
+      approach_pos_lead_mm: 5.0
+      max_pos_lead_mm: 1.8
+      kp_scale: 0.70
+      slip_recovery_step_mm: 0.15
+      max_slip_recoveries: 3
+    soft:
+      touch_force_threshold: 85.0
+      target_force: 770.0
+      max_peak_taxel: 330.0
+      max_hold_force: 1620.0
+      max_torque_nm: 2.0
+      approach_step_mm: 1.2
+      fine_step_mm: 0.18
+      approach_pos_lead_mm: 5.5
+      max_pos_lead_mm: 2.4
+      kp_scale: 0.85
+      slip_recovery_step_mm: 0.30
+      max_slip_recoveries: 5
+    standard:
+      touch_force_threshold: 120.0
+      target_force: 1550.0
+      max_peak_taxel: 520.0
+      max_hold_force: 3800.0
+      max_torque_nm: 3.5
+      approach_step_mm: 1.5
+      fine_step_mm: 0.25
+      approach_pos_lead_mm: 6.0
+      max_pos_lead_mm: 3.0
+      kp_scale: 1.00
+      slip_recovery_step_mm: 0.6
+      max_slip_recoveries: 6
+    heavy:
+      touch_force_threshold: 150.0
+      target_force: 3800.0
+      max_peak_taxel: 880.0
+      max_hold_force: 8200.0
+      max_torque_nm: 4.5
+      approach_step_mm: 1.6
+      fine_step_mm: 0.30
+      approach_pos_lead_mm: 6.5
+      max_pos_lead_mm: 3.5
+      kp_scale: 1.00
+      slip_recovery_step_mm: 0.70
+      max_slip_recoveries: 6
+    firm:
+      touch_force_threshold: 180.0
+      target_force: 7500.0
+      max_peak_taxel: 1200.0
+      max_hold_force: 14000.0
+      max_torque_nm: 5.5
+      approach_step_mm: 1.8
+      fine_step_mm: 0.35
+      approach_pos_lead_mm: 7.0
+      max_pos_lead_mm: 4.0
+      kp_scale: 1.00
+      slip_recovery_step_mm: 0.8
+      max_slip_recoveries: 6
+
+  # 可选全局临时覆盖（高于 preset_profiles，日常留空即可）
+  grasp_overrides: {}
+  slip_overrides:
+    cop_shift_threshold: 0.38
+    cop_width_shift_threshold: 0.45
+    force_drop_ratio_threshold: 0.20
+
+  # 按 YOLO 识别类别自动切换触觉力度预设（CLI 指定 --tactile-preset 时优先生效）
+  class_presets:
+    ultra_fragile:
+      - "strawberry"
+      - "tofu"
+      - "tomato"
+      - "grape"
+    fragile:
+      - "cup"
+      - "light blue coffee cup"
+      - "paper cup"
+      - "egg"
+    soft:
+      - "yellow banana"
+      - "banana"
+      - "sponge"
+      - "bread"
+      - "plush"
+    heavy:
+      - "mug"
+      - "ceramic mug"
+      - "bowl"
+    firm:
+      - "water bottle"
+      - "metal container"
+      - "tool"
+      - "silver plate"

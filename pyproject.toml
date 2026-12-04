@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rebot-vlm-tactile-grasp"
+version = "0.2.0"
+description = "Standalone multi-turn VLM + RGB-D + 6-level adaptive tactile pick-and-place system with interactive Web Console for reBot Arm B601-RS."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [
+    { name = "TonyWeyyy" },
+]
+dependencies = [
+    "numpy>=1.21",
+    "pyyaml>=6.0",
+    "flask>=3.0",
+    "opencv-python>=4.5",
+    "pillow>=9.0",
+    "rebot-tactile>=0.3.0",
+]
+
+[project.optional-dependencies]
+gemini = [
+    "google-genai>=3.5.0",
+]
+vision = [
+    "ultralytics>=8.3",
+]
+all = [
+    "google-genai>=3.5.0",
+    "ultralytics>=8.3",
+]
+dev = [
+    "pytest>=6.2",
+]
+
+[project.scripts]
+rebot-vlm-grasp = "rebot_vlm_tactile_grasp.cli:main"
+rebot-vlm-web = "rebot_vlm_tactile_grasp.cli:main_web"
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+rebot_vlm_tactile_grasp = ["py.typed", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

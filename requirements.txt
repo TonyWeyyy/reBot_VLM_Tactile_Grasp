@@ -1,0 +1,12 @@
+# Core runtime & Interactive Web Console dependencies for rebot_vlm_tactile_grasp
+numpy>=1.21
+pyyaml>=6.0
+flask>=3.0
+opencv-python>=4.5
+pillow>=9.0
+# Dual SEN0705 4x8 tactile SDK (editable install from sibling ../rebot_tactile or GitHub TonyWeyyy/reBot_Tactile)
+rebot-tactile>=0.3.0
+# Optional: Gemini backend (official google-genai Interactions API)
+# google-genai>=3.5.0
+# Optional: YOLOE open-vocabulary segmentation (already present in rebotarm conda env)
+# ultralytics>=8.3

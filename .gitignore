@@ -1,0 +1,36 @@
+# Python & packaging
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local runtime logs & hardware SDK logs
+Log/
+*.log
+
+# Large model weights, TorchScript caches, checkpoints & licenses (referenced externally)
+*.pt
+*.pth
+*.tar
+*.ts
+*.onnx
+*.engine
+*.safetensors
+*.bin
+*.lic
+
+# Local runtime tactile grasp memory & environment secrets
+data/grasp_memory.json
+.env
+.env.*
+!.env.example
+
+# Editor & OS artifacts
+.DS_Store
+.vscode/
+.idea/
