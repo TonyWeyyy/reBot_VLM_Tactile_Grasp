@@ -357,7 +357,7 @@ def render_pointcloud_grasp_canvas(
     tgt_tag = f" [{target_name}]" if target_name else ""
     cv2.putText(
         canvas,
-        f"LIVE 3D POINT CLOUD · {planner_name}{tgt_tag}  |  Pts:{len(pts_v)}{score_txt}",
+        f"LIVE 3D POINT CLOUD | {planner_name}{tgt_tag} | Pts:{len(pts_v)}{score_txt}",
         (12, 23),
         cv2.FONT_HERSHEY_SIMPLEX,
         0.48,

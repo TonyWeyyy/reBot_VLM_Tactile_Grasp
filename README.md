@@ -2,6 +2,12 @@
 
 面向 **Seeed Studio reBot Arm B601-RS（6-DoF 无抱闸力控臂） + 双指 4×8 DFRobot SEN0705 触觉阵列 + Orbbec Gemini 2 RGB-D** 的**独立完整版**多轮大模型交互触觉抓取与放置系统。
 
+<p align="center">
+  <img src="docs/assets/web_console_preview.png" alt="reBot VLM Tactile Studio — 实时五联监控与多轮大模型交互网页控制台" width="100%" />
+</p>
+
+> 上图：`reBot VLM Tactile Studio` 实时五联监控网页控制台（RGB 识别叠加 + RGB-D 伪彩深度图 + 双指 4×8 触觉热力图与力曲线 + 夹爪与 6-DoF 末端位姿 + 实时 AnyGrasp 3D 点云与候选夹爪位姿 + 右侧多轮大模型交互与安全确认卡片）。
+
 ---
 
 ## 1. 系统架构与核心亮点

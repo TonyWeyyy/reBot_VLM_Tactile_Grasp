@@ -2,6 +2,8 @@
 
 本文档说明 `reBot VLM Tactile Studio` 网页控制台（`scripts/run_vlm_web.py` / `rebot-vlm-web`）的界面功能、多轮对话范式、3D 点云可视化与 HTTP 接口。
 
+![reBot VLM Tactile Studio Web Console](assets/web_console_preview.png)
+
 ---
 
 ## 1. 界面功能总览
