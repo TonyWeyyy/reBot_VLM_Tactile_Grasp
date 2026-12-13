@@ -239,6 +239,28 @@ def wrap_grasp_driver_with_tactile(
     if preset_override:
         tactile_cfg["preset"] = str(preset_override).lower()
 
+    auto_discover = bool(tactile_cfg.get("auto_discover_ports", True))
+    hw_info: Optional[dict[str, Any]] = None
+    try:
+        from rebot_vlm_tactile_grasp.tactile_hardware import resolve_tactile_ports
+
+        resolved_l, resolved_r, hw_info = resolve_tactile_ports(
+            tactile_cfg,
+            auto_discover=auto_discover,
+            probe=False,
+        )
+        if hw_info.get("auto_discovered"):
+            print(
+                f"[Tactile] Auto-discovered {hw_info.get('adapter_summary')} ports: "
+                f"left={resolved_l}, right={resolved_r}"
+            )
+            if hw_info.get("udev_hint"):
+                print(f"[Tactile] Tip (pin permanently): {hw_info['udev_hint']}")
+        tactile_cfg["left_port"] = resolved_l
+        tactile_cfg["right_port"] = resolved_r
+    except Exception:
+        pass
+
     fallback = bool(tactile_cfg.get("fallback_on_error", True))
     try:
         from rebot_tactile import TactileGraspDriverWrapper, TactileSystemConfig
@@ -270,6 +292,8 @@ def wrap_grasp_driver_with_tactile(
         on_slip=_on_slip,
     )
     wrapped_ref.append(wrapped)
+    if hw_info is not None:
+        setattr(wrapped, "tactile_hardware_info", hw_info)
     _apply_tactile_yaml_overrides(wrapped, tactile_raw, str(tactile_cfg.get("preset", "standard")).lower())
     return wrapped
 
@@ -631,10 +655,20 @@ class RobotSession:
         if getattr(self.grasp_driver, "tactile_active", False):
             tcfg = self._cfg.get("tactile", {})
             active_preset = self._tactile_preset or tcfg.get("preset", "standard")
+            hw_info = getattr(self.grasp_driver, "tactile_hardware_info", None) or {}
+            adapter_str = hw_info.get("adapter_summary", "USB-TTL")
+            l_meta = hw_info.get("left") or {}
+            r_meta = hw_info.get("right") or {}
+            l_disp = l_meta.get("configured_port") or tcfg.get("left_port")
+            if l_meta.get("resolved_device") and l_meta.get("resolved_device") != l_disp:
+                l_disp = f"{l_disp}->{l_meta['resolved_device']}"
+            r_disp = r_meta.get("configured_port") or tcfg.get("right_port")
+            if r_meta.get("resolved_device") and r_meta.get("resolved_device") != r_disp:
+                r_disp = f"{r_disp}->{r_meta['resolved_device']}"
             print(
-                f"[Tactile] Active (preset={active_preset}, "
+                f"[Tactile] Active (adapter={adapter_str}, preset={active_preset}, "
                 f"slip_guard={getattr(self.grasp_driver, 'enable_slip_guard', False)}, "
-                f"left={tcfg.get('left_port')}, right={tcfg.get('right_port')})"
+                f"left={l_disp}, right={r_disp})"
             )
         elif (
             not self._disable_tactile

@@ -198,11 +198,21 @@
         .join("");
     }
 
-    // Tactile KPIs + preset pills
+    // Tactile KPIs + hardware adapter badge + preset pills
     const tac = s.tactile || {};
     $("kpiTotalF").textContent = Math.round(tac.total_force || 0);
     $("kpiPeakF").textContent = Math.round(tac.peak_taxel || 0);
     $("kpiBalance").textContent = Number(tac.balance || 0).toFixed(2);
+    const hwBadge = $("tactileHwBadge");
+    if (hwBadge && tac.hardware) {
+      const hw = tac.hardware;
+      hwBadge.textContent = hw.adapter_summary || "USB-TTL";
+      const l = hw.left || {};
+      const r = hw.right || {};
+      const lTip = `L: ${l.configured_port || "—"}${l.resolved_device && l.resolved_device !== l.configured_port ? " -> " + l.resolved_device : ""}${l.serial_number ? " (SN=" + l.serial_number + ")" : ""}`;
+      const rTip = `R: ${r.configured_port || "—"}${r.resolved_device && r.resolved_device !== r.configured_port ? " -> " + r.resolved_device : ""}${r.serial_number ? " (SN=" + r.serial_number + ")" : ""}`;
+      hwBadge.title = `${lTip} | ${rTip}`;
+    }
     document.querySelectorAll("#presetBar button").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.preset === tac.preset);
     });

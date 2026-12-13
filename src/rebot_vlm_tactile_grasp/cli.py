@@ -10,10 +10,12 @@ from typing import Optional
 
 from rebot_tactile import DualTactileReader, MockSEN0705Sensor, SimulatedB601Gripper, TactileGraspController
 
+from . import __version__
 from .backends import create_vlm_backend
 from .config import VLMGraspConfig
 from .pipeline import VLMTactileGraspPipeline
 from .schemas import CandidateObject
+from .tactile_hardware import summarize_tactile_hardware
 
 
 def _load_cfg(args: argparse.Namespace) -> VLMGraspConfig:
@@ -26,10 +28,13 @@ def _load_cfg(args: argparse.Namespace) -> VLMGraspConfig:
 
 
 def _cmd_check(args: argparse.Namespace) -> int:
+    from pathlib import Path
+    import yaml
+
     cfg = _load_cfg(args)
     names = [args.backend] if args.backend else list(cfg.backends.keys())
     all_ok = True
-    print(f"Active default backend: {cfg.active_backend}")
+    print(f"rebot-vlm-grasp v{__version__} | Active default backend: {cfg.active_backend}")
     for name in names:
         backend = create_vlm_backend(cfg, backend_name=name)
         ok, msg = backend.health_check()
@@ -37,6 +42,44 @@ def _cmd_check(args: argparse.Namespace) -> int:
         print(f"  {icon} [{name:9s}] {msg}")
         if name == cfg.active_backend and not ok:
             all_ok = False
+
+    # Tactile hardware check (CH343P / CP2102 USB-TTL & /dev/tactile_* symlinks)
+    hw_rel = cfg.integration.get("hardware_config") or "configs/robot_hardware.yaml"
+    hw_path = Path(args.hardware_config) if getattr(args, "hardware_config", None) else cfg.resolve_path(hw_rel)
+    tactile_cfg = {}
+    if hw_path.is_file():
+        try:
+            raw_hw = yaml.safe_load(hw_path.read_text(encoding="utf-8")) or {}
+            tactile_cfg = raw_hw.get("tactile") or {}
+        except Exception:
+            tactile_cfg = {}
+
+    probe_tac = bool(getattr(args, "probe_tactile", False))
+    hw = summarize_tactile_hardware(tactile_cfg, probe=probe_tac)
+    print(
+        f"\nTactile hardware (rebot-tactile v{hw.get('rebot_tactile_version', 'unknown')}): "
+        f"{hw.get('adapter_summary', 'Not detected')}"
+    )
+    for side in ("left", "right"):
+        info = hw.get(side) or {}
+        icon = "✅" if info.get("exists") else "⚠️"
+        cfg_p = info.get("configured_port") or "null"
+        res_p = info.get("resolved_device")
+        dev_str = f"{cfg_p} -> {res_p}" if (res_p and res_p != cfg_p) else str(cfg_p)
+        extras = []
+        if info.get("adapter"):
+            extras.append(f"{info['adapter']}({info.get('vid_pid') or ''})")
+        if info.get("serial_number"):
+            extras.append(f"SN={info['serial_number']}")
+        if info.get("is_sen0705") is True:
+            extras.append(f"SEN0705 fw={info.get('firmware_version')}")
+        elif info.get("is_sen0705") is False:
+            extras.append("SEN0705=no-reply")
+        extra_str = f" [{' '.join(extras)}]" if extras else ""
+        print(f"  {icon} [{side:5s}] {dev_str}{extra_str}")
+    if hw.get("udev_hint"):
+        print(f"  ℹ️  Pin ports permanently:\n     {hw['udev_hint']}")
+
     return 0 if all_ok else 1
 
 
@@ -155,15 +198,18 @@ def _cmd_memory(args: argparse.Namespace) -> int:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="rebot-vlm-grasp",
-        description="VLM-guided physical-property reasoning + 6-level adaptive tactile grasping CLI",
+        description="VLM-guided physical-property reasoning + 6-level adaptive tactile grasping CLI (v2.0 CH343P)",
     )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("--config", default=None, help="Path to vlm_grasp.yaml")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_chk = sub.add_parser("check", help="Check VLM backend connectivity and credentials")
+    p_chk = sub.add_parser("check", help="Check VLM backend connectivity and CH343P/CP2102 tactile hardware")
     p_chk.add_argument("--backend", choices=("local", "dashscope", "gemini", "mock"), default=None)
     p_chk.add_argument("--model", default=None)
     p_chk.add_argument("--base-url", default=None)
+    p_chk.add_argument("--hardware-config", default=None, help="Path to robot_hardware.yaml")
+    p_chk.add_argument("--probe-tactile", action="store_true", help="Actively probe SEN0705 Modbus sensors on USB-TTL ports")
     p_chk.set_defaults(func=_cmd_check)
 
     p_ana = sub.add_parser("analyze", help="Analyze a single image with VLM and print force policy JSON")

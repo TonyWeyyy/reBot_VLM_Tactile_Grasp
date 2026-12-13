@@ -21,9 +21,11 @@ import numpy as np
 
 from rebot_tactile import DualTactileReading, GraspConfig, GraspPreset
 
+from .. import __version__
 from ..config import VLMGraspConfig
 from ..pipeline import ChatTurnPlanResult, VLMTactileGraspPipeline
 from ..schemas import CandidateObject, ChatMessage
+from ..tactile_hardware import summarize_tactile_hardware
 from .pointcloud_viz import (
     build_colored_cloud_from_rgbd,
     render_pointcloud_grasp_canvas,
@@ -205,6 +207,7 @@ def _render_tactile_canvas(
     preset: str,
     slip_flag: bool,
     holding: bool,
+    adapter_label: str = "",
     scale: float = 160.0,
 ) -> np.ndarray:
     """Render a crisp 640x360 dual 4x8 SEN0705 tactile heatmap dashboard canvas (BGR)."""
@@ -216,12 +219,13 @@ def _render_tactile_canvas(
     status_color = (70, 230, 120) if holding else (160, 175, 195)
     if slip_flag:
         status_color = (60, 110, 255)
+    chip_tag = f" [{adapter_label}]" if adapter_label else ""
     cv2.putText(
         canvas,
-        f"DUAL SEN0705 4x8 TACTILE  |  PRESET: {preset.upper()}",
+        f"SEN0705 4x8{chip_tag}  |  PRESET: {preset.upper()}",
         (14, 27),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.56,
+        0.54,
         (235, 242, 255),
         1,
         cv2.LINE_AA,
@@ -458,6 +462,13 @@ class RobotHub:
             "right_matrix": [[0.0] * 8 for _ in range(4)],
         }
         self._force_history: Deque[Dict[str, float]] = deque(maxlen=120)
+        self._tactile_hw_info: Dict[str, Any] = {
+            "mock": self.mock_hardware,
+            "adapter_summary": "CH343P (Mock)" if self.mock_hardware else "Detecting...",
+            "auto_discovered": False,
+            "left": {},
+            "right": {},
+        }
         self._planned_poses: Dict[str, Optional[Dict[str, float]]] = {}
         self._planned_grasp_overlay: Any = None
         self._planned_place_pixel: Optional[Tuple[int, int]] = None
@@ -490,6 +501,7 @@ class RobotHub:
 
         if self.mock_hardware:
             self._K = np.array([[610.0, 0.0, 320.0], [0.0, 610.0, 180.0], [0.0, 0.0, 1.0]], dtype=np.float64)
+            self._tactile_hw_info = summarize_tactile_hardware({"mock": True}, probe=False)
             self._robot_status_str = "ready (mock)"
             self.log("info", f"Web Console started in MOCK hardware mode (VLM={self.pipeline.backend.name}:{self.pipeline.backend.model})")
         else:
@@ -559,6 +571,16 @@ class RobotHub:
         )
         self._robot.start()
         self._robot.dry_run = False
+        hw_info = getattr(self._robot.grasp_driver, "tactile_hardware_info", None)
+        if not isinstance(hw_info, dict):
+            hw_info = summarize_tactile_hardware(cfg.get("tactile"), probe=False)
+        self._tactile_hw_info = dict(hw_info)
+        l_dev = (hw_info.get("left") or {}).get("resolved_device") or (hw_info.get("left") or {}).get("configured_port")
+        r_dev = (hw_info.get("right") or {}).get("resolved_device") or (hw_info.get("right") or {}).get("configured_port")
+        self.log(
+            "info",
+            f"Tactile hardware: {hw_info.get('adapter_summary', 'USB-TTL')} (L={l_dev}, R={r_dev})",
+        )
         self._robot_status_str = "ready"
         self.log("info", "Real hardware initialized and parked at Ready Pose.")
 
@@ -641,6 +663,8 @@ class RobotHub:
                 with self._state_lock:
                     tac = dict(self._tactile_state)
                     holding = self._holding
+                    hw_summary = str(self._tactile_hw_info.get("adapter_summary") or "")
+                chip_short = hw_summary.split(" (")[0] if " (" in hw_summary and not hw_summary.endswith("(Mock)") else hw_summary
                 tactile_vis = _render_tactile_canvas(
                     np.asarray(tac["left_matrix"], dtype=np.float32),
                     np.asarray(tac["right_matrix"], dtype=np.float32),
@@ -652,6 +676,7 @@ class RobotHub:
                     preset=str(tac["preset"]),
                     slip_flag=bool(tac["slipping"]),
                     holding=holding,
+                    adapter_label=chip_short,
                 )
 
                 ok1, b_rgb = cv2.imencode(".jpg", rgb_vis, [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_q])
@@ -1208,6 +1233,7 @@ class RobotHub:
                 }
 
             return {
+                "version": __version__,
                 "mock_hardware": self.mock_hardware,
                 "status": self._robot_status_str,
                 "busy": self._busy,
@@ -1225,7 +1251,10 @@ class RobotHub:
                 "joints_rad": list(self._joints_rad),
                 "joints_deg": [round(math.degrees(q), 1) for q in self._joints_rad],
                 "gripper": dict(self._gripper_state),
-                "tactile": {k: v for k, v in self._tactile_state.items() if k not in ("left_matrix", "right_matrix")},
+                "tactile": {
+                    **{k: v for k, v in self._tactile_state.items() if k not in ("left_matrix", "right_matrix")},
+                    "hardware": dict(self._tactile_hw_info),
+                },
                 "force_history": list(self._force_history)[-60:],
                 "detections": [
                     {

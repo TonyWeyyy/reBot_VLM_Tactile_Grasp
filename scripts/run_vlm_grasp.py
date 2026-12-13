@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live Phase 3 VLM + RGB-D + AnyGrasp/SideCup + 6-Level Tactile Closed-Loop Runner.
 
-Bridges `rebot_vlm_tactile_grasp` with sibling `rebot_grasp` and `rebot_tactile` (v0.3.0):
+Bridges `rebot_vlm_tactile_grasp` with sibling `rebot_grasp` and `rebot_tactile` (v2.0.0, CH343P/CP2102):
   1. Streams live Orbbec Gemini 2 RGB-D + YOLOE-26L-seg detections + live tactile HUD.
   2. Press [G] or [Space]:
        - Captures a depth-fused RGB-D snapshot and computes 3D metric dimensions (W/D/H cm)

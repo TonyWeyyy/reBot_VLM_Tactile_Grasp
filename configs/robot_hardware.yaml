@@ -122,7 +122,7 @@ grasp_pipeline:
     pregrasp_offset_m: 0.090           # 沿进给反方向退后 9 cm 预抓取，水平滑入抱抓杯身
     retreat_offset_m: 0.100            # 抓稳后竖直向上抬升 10 cm（不在桌面拖拽）
     pitch_candidates_rad: [0.35, 0.50, 0.65, 0.80]  # 优先最平缓的斜侧抱抓，自动按 IK 可达性顺延
-    sensor_pad_offset_m: 0.0171        # 精确 CAD 实测：SEN0705 4x8 感应区中心在 URDF gripper_end 前方 +1.71 cm（指尖 +2.86 cm）
+    sensor_pad_offset_m: 0.0171        # 精确 CAD 实测（V11.2 & V13.1 CH343P 通用）：SEN0705 4x8 感应区中心在 URDF gripper_end 前方 +1.71 cm（指尖 +2.86 cm）
     radial_bias_m: -0.010              # 真机实测折中微调（-0.028 偏浅约 1~1.5 cm，-0.010 让杯壁正落指尖 0~23 mm 感应垫正中）
 
 graspnet:
@@ -207,11 +207,16 @@ place:
   place_duration_s: 1.0       # 下降放置与释放后抬升
   release_wait_s: 0.5         # 松爪后的额外等待
 
-# 双指触觉闭环抓取 (DFRobot SEN0705 4x8 + rebot_tactile SDK)
+# 双指触觉闭环抓取 (DFRobot SEN0705 4x8 + WCH CH343P / CP2102 + rebot_tactile v2.0 SDK)
+# 永久绑定 CH343P (/dev/ttyACM*, VID:PID 1a86:55d3) 串口并屏蔽 Ubuntu ModemManager：
+#   rebot-tactile scan --probe
+#   rebot-tactile udev-rules --left-port /dev/ttyACM2 --right-port /dev/ttyACM3 | sudo tee /etc/udev/rules.d/99-rebot-tactile.rules
+#   sudo udevadm control --reload-rules && sudo udevadm trigger && sudo udevadm settle
 tactile:
   enabled: true
   left_port: "/dev/tactile_left"
   right_port: "/dev/tactile_right"   # 单指测试时填 null
+  auto_discover_ports: true          # 若未配置 udev 软链接，自动识别 CH343P (/dev/ttyACM*) / CP2102 (/dev/ttyUSB*) 串口（自动跳过 USB 相机）
   left_addr: 1
   right_addr: 1
   baudrate: 115200

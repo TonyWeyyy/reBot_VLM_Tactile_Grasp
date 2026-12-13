@@ -1,6 +1,8 @@
-# rebot_vlm_tactile_grasp
+# rebot_vlm_tactile_grasp (v2.0)
 
-面向 **Seeed Studio reBot Arm B601-RS（6-DoF 无抱闸力控臂） + 双指 4×8 DFRobot SEN0705 触觉阵列 + Orbbec Gemini 2 RGB-D** 的**独立完整版**多轮大模型交互触觉抓取与放置系统。
+面向 **Seeed Studio reBot Arm B601-RS（6-DoF 无抱闸力控臂） + 新一代 V13.1 Stealth-Slim CH343P 双指 4×8 DFRobot SEN0705 触觉阵列 + Orbbec Gemini 2 RGB-D** 的**独立完整版**多轮大模型交互触觉抓取与放置系统。
+
+> **v2.0 硬件升级亮点**：原生适配 **WCH CH343P Type-C USB-to-TTL 模块（`1a86:55d3` / `/dev/ttyACM*`）** 与 **V13.1 Stealth-Slim 防外翻超薄软指**，支持 CH343P/CP2102 自动识别与串口回退发现、Ubuntu `ModemManager` 自动屏蔽、CLI 硬件探测（`rebot-vlm-grasp check --probe-tactile`）以及 Web Console 触觉芯片实时遥测显示（完全兼容老款 CP2102 `/dev/ttyUSB*`）。
 
 <p align="center">
   <img src="docs/assets/web_console_preview.png" alt="reBot VLM Tactile Studio — 实时五联监控与多轮大模型交互网页控制台" width="100%" />
@@ -20,7 +22,7 @@ flowchart LR
     VLM --> POL["ForcePolicyMapper\n6 级安全力控护栏"]
     CAM --> PLAN["6-DoF 规划器\nSideCup 斜侧抱抓 / AnyGrasp / 智能杯口避让放置"]
     PLAN --> PC["3D 点云与抓取叉可视化\nPerspective + BEV"]
-    POL --> CTRL["rebot_tactile v0.3.0\n双向防捏爆 + 2cm 试抬 + 50Hz 空中防滑自动升档"]
+    POL --> CTRL["rebot_tactile v2.0.0\nCH343P/CP2102 + 双向防捏爆 + 2cm 试抬 + 50Hz 空中防滑自动升档"]
     CTRL --> ARM["reBot Arm B601-RS\nMIT 力控 + Pinocchio IK + Safe-Home"]
     CTRL --> MEM
 ```
@@ -43,7 +45,7 @@ flowchart LR
 2. **五联实时监控 + 多轮大模型交互网页控制台（Web Console）**
    - **RGB 实时相机画面**：叠加 `[#id]` Set-of-Mark 检测框、3D 尺寸、规划抓取投影与放置十字标（点击物体标签可快捷填入对话）。
    - **RGB-D 深度图画面**：Turbo 伪彩深度图 + 距离标尺 + 中心与目标深度。
-   - **双指 4×8 触觉热力图画面**：左右指 4×8 阵列热力图、压力中心 CoP 十字准星、L↔R 均衡条、实时力曲线 Sparkline、L1–L6 快捷档位栏。
+   - **双指 4×8 触觉热力图画面**：左右指 4×8 阵列热力图、CH343P/CP2102 硬件识别标签与序列号提示、压力中心 CoP 十字准星、L↔R 均衡条、实时力曲线 Sparkline、L1–L6 快捷档位栏。
    - **夹爪与 6-DoF 末端位姿看板**：TCP `X/Y/Z` 与 `R/P/Y`、J1–J6 关节角、夹爪开合（mm）/ 转角（rad）/ 力矩（Nm）/ 持物状态，以及规划 `pregrasp / grasp / retreat / pre_place / place` 目标位姿。
    - **实时 AnyGrasp / SideCup 3D 点云与候选夹爪窗口（`/stream/pointcloud`）**：纯无头实时 MJPEG 流（~8 FPS），双视图呈现（**左：3D 斜视彩色点云；右：5 cm 网格俯视 BEV**），实时叠加 Top-20 评分渐变候选夹爪（蓝→黄→红）与亮绿色最优抓取叉、黄色放置十字，支持网页端 **「实时 AnyGrasp」开关** 与 **左转 / 右转 / 俯视 / 重置** 视角旋转。
 
@@ -69,7 +71,22 @@ flowchart LR
 
 ---
 
-## 3. 快速启动指南
+## 3. CH343P 触觉硬件绑定与快速启动指南
+
+### 准备步骤（首次换装 CH343P 模块必做）
+
+1. **接线核对**：CH343P 正面 5 针排针顺序为 `TX / RX / GND / 3V3 / 5V`——**第 4 针 `3V3` 空置不接，红色 `5V` 线接第 5 针**，背面黄色跳线帽插在 `VIO–3V3` 档。
+2. **扫描并永久锁定双指 `/dev/ttyACM*` 串口**（自动写入 `ID_MM_DEVICE_IGNORE="1"` 屏蔽 Ubuntu `ModemManager` 抢占）：
+   ```bash
+   rebot-tactile scan --probe
+   rebot-tactile udev-rules --left-port /dev/ttyACM2 --right-port /dev/ttyACM3 \
+     | sudo tee /etc/udev/rules.d/99-rebot-tactile.rules
+   sudo udevadm control --reload-rules && sudo udevadm trigger && sudo udevadm settle
+
+   # 一键体检 VLM 后端 + CH343P 双指 SEN0705 固件与串口绑定
+   rebot-vlm-grasp check --probe-tactile
+   ```
+   > 若未配置 udev 软链接，`configs/robot_hardware.yaml` 默认开启 `tactile.auto_discover_ports: true`，启动时会自动跳过 USB 相机并优先发现 CH343P `/dev/ttyACM*` 触觉串口。
 
 ### 第一步：启动本地 Qwen3-VL-32B 大模型服务（终端 1）
 ```bash

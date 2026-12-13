@@ -13,6 +13,7 @@ from typing import Callable, Iterator, Optional
 
 from flask import Flask, Response, jsonify, request, send_from_directory
 
+from .. import __version__
 from ..config import VLMGraspConfig
 from .robot_hub import RobotHub
 
@@ -230,11 +231,14 @@ def run_web_console(
     logging.getLogger("werkzeug").setLevel(logging.WARNING)
     app = create_app(hub, on_shutdown_request=_safe_cleanup)
 
+    tac_hw = (hub.get_public_state().get("tactile") or {}).get("hardware") or {}
+    tac_summary = tac_hw.get("adapter_summary", "USB-TTL")
     print(
         f"\n============================================================\n"
-        f"  reBot VLM Tactile Web Console\n"
+        f"  reBot VLM Tactile Web Console v{__version__}\n"
         f"  URL      : http://{bind_host}:{bind_port}\n"
         f"  Mode     : {'MOCK SIMULATION' if mock_hardware else 'REAL HARDWARE (B601-RS + SEN0705 + RGB-D)'}\n"
+        f"  Tactile  : {tac_summary}\n"
         f"  VLM      : {hub.pipeline.backend.name} ({hub.pipeline.backend.model})\n"
         f"  Dry-Run  : {hub.dry_run}  |  Confirm-Before-Motion: {hub.require_confirmation}\n"
         f"============================================================\n",

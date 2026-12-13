@@ -20,6 +20,11 @@ from .config import (
 from .memory import GraspMemoryStore, normalize_object_key
 from .pipeline import ChatTurnPlanResult, VLMGraspPlanResult, VLMTactileGraspPipeline
 from .policy import ForcePolicyMapper
+from .tactile_hardware import (
+    inspect_tactile_port,
+    resolve_tactile_ports,
+    summarize_tactile_hardware,
+)
 from .schemas import (
     CandidateObject,
     ChatMessage,
@@ -32,10 +37,13 @@ from .schemas import (
     extract_json_object,
 )
 
-__version__ = "0.2.0"
+__version__ = "2.0.0"
 
 __all__ = [
     "__version__",
+    "inspect_tactile_port",
+    "resolve_tactile_ports",
+    "summarize_tactile_hardware",
     "VLMGraspConfig",
     "BackendEndpointConfig",
     "PolicyConfig",
