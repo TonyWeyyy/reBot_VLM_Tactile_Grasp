@@ -57,9 +57,9 @@ policy:
   default_test_lift_duration_s: 0.8
   default_test_lift_observe_s: 0.35
   default_max_escalations: 3
-  # Safety ceiling overrides (never allow VLM to command above calibrated hard hardware limits)
-  hard_max_target_force: 9500.0
-  hard_max_peak_taxel: 1350.0
+  # Safety ceiling overrides (never allow VLM to command above calibrated V13.1 hard hardware limits)
+  hard_max_target_force: 12500.0
+  hard_max_peak_taxel: 1850.0
   hard_max_torque_nm: 6.0
 
 # Persistent experience memory (learns true weight/stiffness across grasps)

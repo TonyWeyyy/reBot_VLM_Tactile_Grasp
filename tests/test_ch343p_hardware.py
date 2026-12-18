@@ -45,14 +45,28 @@ def _fake_port(
 
 
 def test_version_and_hardware_yaml_v2():
-    assert pkg.__version__ == "2.0.0"
+    assert pkg.__version__ == "2.0.1"
 
     hw_path = Path(__file__).resolve().parents[1] / "configs" / "robot_hardware.yaml"
     raw = yaml.safe_load(hw_path.read_text(encoding="utf-8"))
-    assert raw["tactile"]["left_port"] == "/dev/tactile_left"
-    assert raw["tactile"]["right_port"] == "/dev/tactile_right"
-    assert raw["tactile"]["auto_discover_ports"] is True
+    tac = raw["tactile"]
+    assert tac["left_port"] == "/dev/tactile_left"
+    assert tac["right_port"] == "/dev/tactile_right"
+    assert tac["auto_discover_ports"] is True
+    assert abs(float(tac["left_gain"]) - 0.8561) < 1e-4
+    assert abs(float(tac["right_gain"]) - 1.1681) < 1e-4
+    profiles = tac["preset_profiles"]
+    assert profiles["ultra_fragile"]["target_force"] == 320.0
+    assert profiles["fragile"]["target_force"] == 510.0
+    assert profiles["soft"]["target_force"] == 1550.0
+    assert profiles["standard"]["target_force"] == 4710.0
+    assert profiles["heavy"]["target_force"] == 6920.0
+    assert profiles["firm"]["target_force"] == 10160.0
     assert abs(float(raw["grasp_pipeline"]["upright_side_grasp"]["sensor_pad_offset_m"]) - 0.0171) < 1e-6
+
+    vlm_cfg = VLMGraspConfig.from_yaml(backend_override="mock")
+    assert vlm_cfg.policy.hard_max_target_force >= 12000.0
+    assert vlm_cfg.policy.hard_max_peak_taxel >= 1800.0
 
 
 def test_ch343p_auto_discovery_skips_usb_cameras_and_prioritizes_ch343p():
@@ -115,7 +129,7 @@ def test_web_console_exposes_version_and_tactile_hardware_telemetry(tmp_path: Pa
     hub.start()
     try:
         state = hub.get_public_state()
-        assert state["version"] == "2.0.0"
+        assert state["version"] == "2.0.1"
         hw = state["tactile"]["hardware"]
         assert hw["adapter_summary"] == "CH343P (Mock)"
         assert hw["left"]["adapter"] == "CH343P"
@@ -143,5 +157,5 @@ def test_cli_check_reports_v2_and_tactile_hardware(capsys):
     rc = cli_main(["check", "--backend", "mock"])
     assert rc == 0
     out = capsys.readouterr().out
-    assert "v2.0.0" in out
+    assert "v2.0.1" in out
     assert "Tactile hardware" in out

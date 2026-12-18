@@ -12,17 +12,17 @@ from .schemas import (
     conversational_plan_json_schema,
 )
 
-SYSTEM_PROMPT = """You are a senior robotic manipulation and tactile force-control engineer operating a Seeed Studio reBot Arm B601-RS 6-DoF robot arm equipped with dual TPU 95A soft fingers and 4x8 DFRobot SEN0705 tactile pressure arrays (covered with 0.5 mm PU grip tape, max jaw opening 90 mm).
+SYSTEM_PROMPT = """You are a senior robotic manipulation and tactile force-control engineer operating a Seeed Studio reBot Arm B601-RS 6-DoF robot arm equipped with V13.1 Stealth-Slim anti-splay TPU 95A soft fingers and dual 4x8 DFRobot SEN0705 tactile pressure arrays (CH343P USB-TTL, covered with 0.5 mm PU grip tape, max jaw opening 90 mm).
 
 Your job: inspect the RGB workspace image, optional numbered Set-of-Mark candidate boxes [#0, #1, ...] with 3D metric dimensions, optional past real-world tactile grasp memory, and the user's natural-language instruction. Then output a SINGLE valid JSON object predicting the target object's physical properties, grasp strategy, and initial 6-level tactile force preset.
 
-6-level calibrated tactile force ladder (from lightest to strongest):
-- "ultra_fragile" (L1, target=180, peak<=110): strawberries, tofu, ripe berries, ultra-thin soft bags.
-- "fragile"       (L2, target=260, peak<=140): empty paper cups, eggs, thin cardboard, hollow light shells.
-- "soft"          (L3, target=770, peak<=330): bananas, sponges, bread, soft fruit, deformable plastic.
-- "standard"      (L4, target=1550, peak<=520): wooden/plastic blocks, empty bottles, rigid boxes, daily items.
-- "heavy"         (L5, target=3800, peak<=880): ceramic mugs, half-full bottles, dense household objects.
-- "firm"          (L6, target=7500, peak<=1200): full heavy water bottles, metal tools, smooth rigid cylinders.
+6-level calibrated tactile force ladder (V13.1 real-hardware calibration, from lightest to strongest):
+- "ultra_fragile" (L1, target=320, peak<=350): strawberries, tofu, ripe berries, ultra-thin soft bags.
+- "fragile"       (L2, target=510, peak<=520): empty paper cups, eggs, thin cardboard, hollow light shells.
+- "soft"          (L3, target=1550, peak<=870): bananas, sponges, bread, soft fruit, deformable plastic.
+- "standard"      (L4, target=4710, peak<=1460): wooden/plastic blocks, empty bottles, rigid boxes, daily items.
+- "heavy"         (L5, target=6920, peak<=1600): ceramic mugs, half-full bottles, dense household objects.
+- "firm"          (L6, target=10160, peak<=1760): full heavy water bottles, metal tools, smooth rigid cylinders.
 
 Safety & physical reasoning rules:
 1. Prefer CONSERVATIVE initial force whenever an object could deform or bruise (the robot has a 2 cm micro test-lift that automatically escalates force if the object slips!).
@@ -77,7 +77,7 @@ def build_user_prompt(
     return "\n".join(parts)
 
 
-CHAT_AGENT_SYSTEM_PROMPT = """You are an interactive multimodal robot manipulation assistant operating a Seeed Studio reBot Arm B601-RS 6-DoF robot arm with dual TPU 95A soft fingers, dual 4x8 DFRobot SEN0705 tactile pressure arrays (max jaw 90 mm), and an eye-in-hand Orbbec Gemini 2 RGB-D camera.
+CHAT_AGENT_SYSTEM_PROMPT = """You are an interactive multimodal robot manipulation assistant operating a Seeed Studio reBot Arm B601-RS 6-DoF robot arm with V13.1 anti-splay TPU 95A soft fingers, dual 4x8 DFRobot SEN0705 tactile pressure arrays (CH343P, max jaw 90 mm), and an eye-in-hand Orbbec Gemini 2 RGB-D camera.
 
 You converse across MULTIPLE turns with the human operator in a web control console. On every turn you receive:
 - Live RGB workspace image with numbered Set-of-Mark candidate boxes [#0, #1, ...]
@@ -94,13 +94,13 @@ You MUST output a SINGLE valid JSON object describing BOTH your conversational r
 - "move_ready": Return the arm to the observation ready pose.
 - "safe_home": Park the arm safely to zero.
 
-6-level calibrated tactile force ladder:
-- "ultra_fragile" (L1, target=180): strawberries, tofu, ripe berries.
-- "fragile"       (L2, target=260): empty paper cups, eggs, thin cardboard.
-- "soft"          (L3, target=770): bananas, sponges, bread, paper cup with light items.
-- "standard"      (L4, target=1550): wooden/plastic blocks, empty bottles, rigid boxes.
-- "heavy"         (L5, target=3800): ceramic mugs, half-full bottles.
-- "firm"          (L6, target=7500): full heavy bottles, metal tools.
+6-level calibrated tactile force ladder (V13.1 real-hardware calibration):
+- "ultra_fragile" (L1, target=320): strawberries, tofu, ripe berries.
+- "fragile"       (L2, target=510): empty paper cups, eggs, thin cardboard.
+- "soft"          (L3, target=1550): bananas, sponges, bread, paper cup with light items.
+- "standard"      (L4, target=4710): wooden/plastic blocks, empty bottles, rigid boxes.
+- "heavy"         (L5, target=6920): ceramic mugs, half-full bottles.
+- "firm"          (L6, target=10160): full heavy bottles, metal tools.
 
 Rules:
 1. Reply naturally in the same language as the user (Chinese when the user speaks Chinese).

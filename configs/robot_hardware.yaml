@@ -229,9 +229,9 @@ tactile:
   right_flip_length: false
   right_flip_width: false
 
-  # 左右指灵敏度增益配平（2026-12-04 6 步实测标定，应用后 standard 左右偏心降至 +0.024）
-  left_gain: 1.1529
-  right_gain: 0.8673
+  # 左右指灵敏度增益配平（2026-12-18 V13.1 防外翻软指 + CH343P 实测标定：bal +0.155 -> -0.003）
+  left_gain: 0.8561
+  right_gain: 1.1681
 
   # 可选物理力 (ADC <-> 牛顿 N) 多点标定曲线（由 07_calibrate_thresholds.py 第 4 步生成）
   force_calibration: null
@@ -250,14 +250,14 @@ tactile:
     max_escalations: 3
     escalate_by_preset: true
 
-  # 已按装机精细交互标定 + 纸杯真机实抓零变形调优 (2026-12-04, TPU 95A 软指 + 0.5 mm PU 防滑贴)
+  # 已按 V13.1 防外翻 TPU 95A 软指 + CH343P + 0.5 mm PU 防滑贴实机精细标定 (2026-12-18)
   # 6 级标准化力控谱系（ultra_fragile -> fragile -> soft -> standard -> heavy -> firm）
   preset_profiles:
     ultra_fragile:
-      touch_force_threshold: 45.0
-      target_force: 180.0
-      max_peak_taxel: 110.0
-      max_hold_force: 360.0
+      touch_force_threshold: 55.0
+      target_force: 320.0
+      max_peak_taxel: 350.0
+      max_hold_force: 610.0
       max_torque_nm: 0.8
       approach_step_mm: 0.7
       fine_step_mm: 0.08
@@ -267,10 +267,10 @@ tactile:
       slip_recovery_step_mm: 0.10
       max_slip_recoveries: 3
     fragile:
-      touch_force_threshold: 60.0
-      target_force: 260.0
-      max_peak_taxel: 140.0
-      max_hold_force: 500.0
+      touch_force_threshold: 75.0
+      target_force: 510.0
+      max_peak_taxel: 520.0
+      max_hold_force: 970.0
       max_torque_nm: 1.2
       approach_step_mm: 0.9
       fine_step_mm: 0.12
@@ -280,10 +280,10 @@ tactile:
       slip_recovery_step_mm: 0.15
       max_slip_recoveries: 3
     soft:
-      touch_force_threshold: 85.0
-      target_force: 770.0
-      max_peak_taxel: 330.0
-      max_hold_force: 1620.0
+      touch_force_threshold: 100.0
+      target_force: 1550.0
+      max_peak_taxel: 870.0
+      max_hold_force: 3260.0
       max_torque_nm: 2.0
       approach_step_mm: 1.2
       fine_step_mm: 0.18
@@ -293,10 +293,10 @@ tactile:
       slip_recovery_step_mm: 0.30
       max_slip_recoveries: 5
     standard:
-      touch_force_threshold: 120.0
-      target_force: 1550.0
-      max_peak_taxel: 520.0
-      max_hold_force: 3800.0
+      touch_force_threshold: 150.0
+      target_force: 4710.0
+      max_peak_taxel: 1460.0
+      max_hold_force: 11780.0
       max_torque_nm: 3.5
       approach_step_mm: 1.5
       fine_step_mm: 0.25
@@ -306,10 +306,10 @@ tactile:
       slip_recovery_step_mm: 0.6
       max_slip_recoveries: 6
     heavy:
-      touch_force_threshold: 150.0
-      target_force: 3800.0
-      max_peak_taxel: 880.0
-      max_hold_force: 8200.0
+      touch_force_threshold: 180.0
+      target_force: 6920.0
+      max_peak_taxel: 1600.0
+      max_hold_force: 14530.0
       max_torque_nm: 4.5
       approach_step_mm: 1.6
       fine_step_mm: 0.30
@@ -319,10 +319,10 @@ tactile:
       slip_recovery_step_mm: 0.70
       max_slip_recoveries: 6
     firm:
-      touch_force_threshold: 180.0
-      target_force: 7500.0
-      max_peak_taxel: 1200.0
-      max_hold_force: 14000.0
+      touch_force_threshold: 220.0
+      target_force: 10160.0
+      max_peak_taxel: 1760.0
+      max_hold_force: 19310.0
       max_torque_nm: 5.5
       approach_step_mm: 1.8
       fine_step_mm: 0.35
@@ -334,6 +334,7 @@ tactile:
 
   # 可选全局临时覆盖（高于 preset_profiles，日常留空即可）
   grasp_overrides: {}
+  # 已按 2026-12-18 V13.1 PU 防滑贴实测滑移核验（max_cop_shift=0.36, max_cop_w_shift=0.52, max_force_drop=24%, triggered at cop_w_shift=0.46）
   slip_overrides:
     cop_shift_threshold: 0.38
     cop_width_shift_threshold: 0.45

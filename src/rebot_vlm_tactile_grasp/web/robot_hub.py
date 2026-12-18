@@ -899,7 +899,7 @@ class RobotHub:
             l_mat = np.zeros((4, 8), dtype=np.float32)
             r_mat = np.zeros((4, 8), dtype=np.float32)
             if holding:
-                base_f = {"ultra_fragile": 170.0, "fragile": 260.0, "soft": 740.0, "standard": 1450.0, "heavy": 3400.0, "firm": 6500.0}.get(preset, 700.0)
+                base_f = {"ultra_fragile": 310.0, "fragile": 500.0, "soft": 1500.0, "standard": 4600.0, "heavy": 6800.0, "firm": 9900.0}.get(preset, 1500.0)
                 jitter = 1.0 + 0.03 * math.sin(self._mock_tick * 0.25)
                 peak = (base_f * 0.5 * jitter) / 4.2
                 for dr in (1, 2):

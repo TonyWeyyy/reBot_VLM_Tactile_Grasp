@@ -2,6 +2,15 @@
 
 All notable changes to `rebot-vlm-tactile-grasp` are documented in this file.
 
+## [2.0.1] - 2026-12-18
+
+### Changed
+- **Synced V13.1 + CH343P Physical Gripper Calibration (`2026-12-18`)**:
+  - Updated [`configs/robot_hardware.yaml`](configs/robot_hardware.yaml) finger balance gains to `left_gain: 0.8561`, `right_gain: 1.1681` (reducing contact balance from `+0.155` to `-0.003`).
+  - Synced 6-level `preset_profiles` (`320 / 510 / 1550 / 4710 / 6920 / 10160` target forces, `350 / 520 / 870 / 1460 / 1600 / 1760` peak taxel ceilings, `610 / 970 / 3260 / 11780 / 14530 / 19310` hold caps) to match `rebot-tactile` V13.1 hardware calibration.
+  - Raised VLM policy hard safety ceilings in [`configs/vlm_grasp.yaml`](configs/vlm_grasp.yaml) & [`PolicyConfig`](src/rebot_vlm_tactile_grasp/config.py) to `hard_max_target_force: 12500.0` and `hard_max_peak_taxel: 1850.0` so calibrated `heavy` / `firm` presets are never prematurely clipped.
+  - Updated VLM system prompts ([`prompts.py`](src/rebot_vlm_tactile_grasp/prompts.py)), Web Console mock telemetry ([`robot_hub.py`](src/rebot_vlm_tactile_grasp/web/robot_hub.py)), README, example demo, and unit tests.
+
 ## [2.0.0] - 2026-12-13
 
 ### Added

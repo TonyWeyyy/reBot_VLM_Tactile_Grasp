@@ -31,8 +31,8 @@ def test_policy_mapper_clamps_fragile_hallucination_and_enables_test_lift():
     )
     plan, gcfg, tl_cfg = mapper.build_plan(assessment)
     assert plan.preset_name == "ultra_fragile"
-    assert gcfg.target_force <= 260.0
-    assert gcfg.max_peak_taxel <= 120.0
+    assert gcfg.target_force <= 450.0
+    assert gcfg.max_peak_taxel <= 360.0
     assert gcfg.kp_scale <= 0.65
     assert tl_cfg.enabled is True
     assert tl_cfg.max_escalations <= 2
@@ -142,6 +142,27 @@ def test_policy_mapper_prevents_memory_force_ratchet_on_soft_toy():
     plan, gcfg, tl_cfg = mapper.build_plan(assessment, memory_match=runaway_mem, use_memory_bias=True)
     # Must cap at most +1 tier (soft -> standard), never heavy or firm!
     assert plan.preset_name == "standard"
-    assert gcfg.target_force <= 2100.0
-    assert gcfg.max_peak_taxel <= 550.0
+    assert gcfg.target_force <= 5200.0
+    assert gcfg.max_peak_taxel <= 1460.0
     assert tl_cfg.enabled is True
+
+
+def test_policy_mapper_preserves_v13_firm_calibration_ceiling():
+    mapper = ForcePolicyMapper(PolicyConfig())
+    assessment = PhysicalGraspAssessment(
+        target_name="metal water bottle",
+        material="brushed stainless steel",
+        fragility_score=1,
+        estimated_stiffness="rigid",
+        surface_friction="slippery",
+        estimated_weight_g=450.0,
+        contents_uncertain=False,
+        recommended_preset="firm",
+        force_multiplier=1.0,
+        grasp_strategy="top_down",
+    )
+    plan, gcfg, _ = mapper.build_plan(assessment)
+    assert plan.preset_name == "firm"
+    assert gcfg.target_force >= 10160.0
+    assert gcfg.max_peak_taxel >= 1760.0
+    assert gcfg.max_hold_force >= 19310.0

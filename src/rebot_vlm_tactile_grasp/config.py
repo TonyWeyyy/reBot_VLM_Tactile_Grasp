@@ -49,8 +49,8 @@ class PolicyConfig:
     default_test_lift_duration_s: float = 0.8
     default_test_lift_observe_s: float = 0.35
     default_max_escalations: int = 3
-    hard_max_target_force: float = 9500.0
-    hard_max_peak_taxel: float = 1350.0
+    hard_max_target_force: float = 12500.0
+    hard_max_peak_taxel: float = 1850.0
     hard_max_torque_nm: float = 6.0
 
 
@@ -137,8 +137,8 @@ class VLMGraspConfig:
             default_test_lift_duration_s=float(pol_raw.get("default_test_lift_duration_s", 0.8)),
             default_test_lift_observe_s=float(pol_raw.get("default_test_lift_observe_s", 0.35)),
             default_max_escalations=int(pol_raw.get("default_max_escalations", 3)),
-            hard_max_target_force=float(pol_raw.get("hard_max_target_force", 9500.0)),
-            hard_max_peak_taxel=float(pol_raw.get("hard_max_peak_taxel", 1350.0)),
+            hard_max_target_force=float(pol_raw.get("hard_max_target_force", 12500.0)),
+            hard_max_peak_taxel=float(pol_raw.get("hard_max_peak_taxel", 1850.0)),
             hard_max_torque_nm=float(pol_raw.get("hard_max_torque_nm", 6.0)),
         )
 

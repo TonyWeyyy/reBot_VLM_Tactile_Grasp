@@ -34,8 +34,8 @@ def main() -> None:
             CandidateObject(1, "red block", 0.96, (340, 220, 440, 330), width_cm=5.0, height_cm=5.0),
         ]
 
-        # Attempt 1: Paper cup unexpectedly half-full of coffee -> starts at fragile (260), slips on +2 cm test-lift,
-        # automatically escalates to soft (770), holds cleanly, and saves lesson to GraspMemoryStore!
+        # Attempt 1: Paper cup unexpectedly half-full of coffee -> starts at fragile (510), slips on +2 cm test-lift,
+        # automatically escalates to soft (1550), holds cleanly, and saves lesson to GraspMemoryStore!
         print("=== Attempt 1: Unseen opaque paper cup (actually filled with coffee!) ===")
         plan1 = pipe.plan_grasp(frame, "轻轻拿走那个纸杯", candidates=candidates)
         print(
@@ -60,8 +60,8 @@ def main() -> None:
 
             def _lift_half_full_cup() -> bool:
                 time.sleep(0.03)
-                # Slips because cup actually contains liquid (needs > 550 ADC)
-                if reader.read_latest().total_force < 550.0:
+                # Slips because cup actually contains liquid (needs > 900 ADC on V13.1 calibration)
+                if reader.read_latest().total_force < 900.0:
                     gripper.inject_slip(cop_length_shift=0.85, force_scale=0.65)
                 time.sleep(0.06)
                 return True

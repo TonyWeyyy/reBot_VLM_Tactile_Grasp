@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rebot-vlm-tactile-grasp"
-version = "2.0.0"
+version = "2.0.1"
 description = "Standalone v2.0 multi-turn VLM + RGB-D + WCH CH343P/SEN0705 6-level adaptive tactile pick-and-place system with interactive Web Console for reBot Arm B601-RS."
 readme = "README.md"
 requires-python = ">=3.9"
