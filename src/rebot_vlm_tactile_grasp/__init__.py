@@ -18,6 +18,13 @@ from .config import (
     default_config_path,
 )
 from .memory import GraspMemoryStore, normalize_object_key
+from .gravity_feedforward import (
+    ArmGravityPayloadEstimator,
+    ArmPayloadEstimate,
+    ArmTorqueSnapshot,
+    GravityFeedforwardConfig,
+    estimate_weight_from_torque_delta,
+)
 from .pipeline import ChatTurnPlanResult, VLMGraspPlanResult, VLMTactileGraspPipeline
 from .policy import ForcePolicyMapper
 from .tactile_hardware import (
@@ -69,6 +76,11 @@ __all__ = [
     "ForcePolicyMapper",
     "GraspMemoryStore",
     "normalize_object_key",
+    "GravityFeedforwardConfig",
+    "ArmTorqueSnapshot",
+    "ArmPayloadEstimate",
+    "ArmGravityPayloadEstimator",
+    "estimate_weight_from_torque_delta",
     "VLMGraspPlanResult",
     "ChatTurnPlanResult",
     "VLMTactileGraspPipeline",

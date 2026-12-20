@@ -2,7 +2,9 @@
 
 面向 **Seeed Studio reBot Arm B601-RS（6-DoF 无抱闸力控臂） + 新一代 V13.1 Stealth-Slim CH343P 双指 4×8 DFRobot SEN0705 触觉阵列 + Orbbec Gemini 2 RGB-D** 的**独立完整版**多轮大模型交互触觉抓取与放置系统。
 
-> **v2.0 硬件升级亮点**：原生适配 **WCH CH343P Type-C USB-to-TTL 模块（`1a86:55d3` / `/dev/ttyACM*`）** 与 **V13.1 Stealth-Slim 防外翻超薄软指**，支持 CH343P/CP2102 自动识别与串口回退发现、Ubuntu `ModemManager` 自动屏蔽、CLI 硬件探测（`rebot-vlm-grasp check --probe-tactile`）以及 Web Console 触觉芯片实时遥测显示（完全兼容老款 CP2102 `/dev/ttyUSB*`）。
+> **v2.0 硬件与方案三升级亮点**：
+> - 原生适配 **WCH CH343P Type-C USB-to-TTL 模块（`1a86:55d3` / `/dev/ttyACM*`）** 与 **V13.1 Stealth-Slim 防外翻超薄软指**，支持 CH343P/CP2102 自动识别、Ubuntu `ModemManager` 自动屏蔽、CLI 硬件探测与 Web Console 实时遥测（完全兼容老款 CP2102 `/dev/ttyUSB*`）。
+> - **全新接入方案三（VLM 物理先验 `GraspPrior` + `GraspPreset.AUTO` 无极自动感知 + 机械臂差分关节力矩重力前馈）**：配合 `rebot_tactile` 方案一/二（柔顺微压探针、薄壁屈曲识别、80–100 Hz 帧去重前兆滑移与连续 PI 防滑伺服），可在无需手选档位的情况下自动完成“视觉先验 → 微压探针自感知 → +2 cm 试抬差分称重重力前馈 → 记忆闭环复用”。
 
 <p align="center">
   <img src="docs/assets/web_console_preview.png" alt="reBot VLM Tactile Studio — 实时五联监控与多轮大模型交互网页控制台" width="100%" />
@@ -19,11 +21,14 @@ flowchart LR
     U["Web Console 操作员\n多轮自然语言对话"] --> VLM["多轮 VLM 后端\nLocal Qwen3-VL-32B / DashScope / Gemini / Mock"]
     CAM["Orbbec Gemini 2\nRGB-D + YOLOE-26L-seg"] --> VLM
     MEM["GraspMemoryStore\n真实刚度与滑移记忆"] --> VLM
-    VLM --> POL["ForcePolicyMapper\n6 级安全力控护栏"]
+    VLM --> POL["ForcePolicyMapper\n6 级安全护栏 + GraspPrior 先验融合 + AUTO 模式"]
     CAM --> PLAN["6-DoF 规划器\nSideCup 斜侧抱抓 / AnyGrasp / 智能杯口避让放置"]
     PLAN --> PC["3D 点云与抓取叉可视化\nPerspective + BEV"]
-    POL --> CTRL["rebot_tactile v2.0.0\nCH343P/CP2102 + 双向防捏爆 + 2cm 试抬 + 50Hz 空中防滑自动升档"]
+    POL --> CTRL["rebot_tactile v2.0.0\nCH343P/CP2102 + AUTO 微压探针 + 50–100Hz 前兆防滑 + 连续 PI 伺服"]
     CTRL --> ARM["reBot Arm B601-RS\nMIT 力控 + Pinocchio IK + Safe-Home"]
+    ARM --> GFF["ArmGravityPayloadEstimator\n+2cm 试抬差分力矩称重 -> 重力前馈"]
+    GFF --> CTRL
+    GFF --> MEM
     CTRL --> MEM
 ```
 
@@ -67,7 +72,23 @@ flowchart LR
 | L5 | `heavy` | 6920 | 1600 | 1.00 | 陶瓷杯、半满水瓶、较重物品 |
 | L6 | `firm` | 10160 | 1760 | 1.00 | 满水瓶、金属工具、光滑刚性圆柱 |
 
-> 抓稳后自动触发 **+20 mm 试探性微抬**；若抬起或搬运回位途中检测到 2D CoP 滑移或力骤降，后台 50 Hz 防滑守护自动逐级升档补夹（受 RS-00 电机力矩护栏硬限制）。
+> 抓稳后自动触发 **+20 mm 试探性微抬**；若抬起或搬运回位途中检测到 2D CoP 滑移或力骤降，离散模式自动逐级升档补夹，`AUTO` 模式边抬边运行连续 PI 防滑伺服（受 RS-00 电机力矩护栏硬限制）。
+
+### 方案三：VLM 物理先验 + 无极 `AUTO` 感知 + 差分关节力矩重力前馈
+
+1. **`GraspPrior` 语义先验融合（`ForcePolicyMapper.build_grasp_prior`）**：自动把 VLM 的脆弱度（`1..5`）、刚度、摩擦系数与历史记忆转化为 `rebot_tactile.GraspPrior`；对于**不透明且脆弱的容器**（`contents_uncertain=True` 且 `fragility>=4`），在首次抓取时自动省略质量先验避免盲目过压，改由后续称重补强。
+2. **差分关节力矩重力称重前馈（`ArmGravityPayloadEstimator`）**：基于 `reBotArm_control_py` 正向重力补偿符号约定，在 +2 cm 试抬前后采样静态关节角与电机力矩，按 $\hat{W} = (J_z \cdot \Delta\tau_{\text{payload}}) / \|J_z\|_2^2$ 估计真实负载重量（N）并调用 `grasp_driver.apply_gravity_feedforward()` 自动补强握力。
+3. **经验记忆闭环回写（`GraspMemoryEntry`）**：自动持久化 `measured_weight_n`、`buckling_detected` 与 `firmness_score`；二次抓取同一物体时直接向 VLM 提示与 `GraspPrior` 注入真实重量与屈曲标记。
+
+```bash
+# 离线体验方案三完整闭环（空纸杯屈曲保护 + 不透明重水瓶称重前馈 + 二次记忆复用）
+python3 examples/03_scheme3_vlm_auto_gravity_demo.py
+
+# CLI 直接开启无极 AUTO 模式与模拟重力前馈
+rebot-vlm-grasp demo --backend mock --instruction "抓取水瓶" --stepless-auto --simulate-weight-n 4.5
+```
+
+> 默认保持 `policy.stepless_auto_mode: false` 以兼容原有 6 档预设行为；可在 `configs/vlm_grasp.yaml` 开启，或在 Web Console 触觉面板点击 **`AUTO`** 按钮实时切换（亦支持在对话中直接说「用无极自动感知模式抓取…」）。
 
 ---
 

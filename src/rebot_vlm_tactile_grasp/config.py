@@ -52,6 +52,14 @@ class PolicyConfig:
     hard_max_target_force: float = 12500.0
     hard_max_peak_taxel: float = 1850.0
     hard_max_torque_nm: float = 6.0
+    # Scheme 3: VLM GraspPrior + stepless AUTO mode + arm-torque gravity feedforward
+    stepless_auto_mode: bool = False
+    gravity_feedforward_enabled: bool = True
+    gravity_feedforward_safety_factor: float = 1.4
+    gravity_feedforward_min_weight_n: float = 0.25
+    gravity_feedforward_max_weight_n: float = 25.0
+    gravity_feedforward_samples: int = 8
+    auto_grasp_overrides: Dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -140,6 +148,13 @@ class VLMGraspConfig:
             hard_max_target_force=float(pol_raw.get("hard_max_target_force", 12500.0)),
             hard_max_peak_taxel=float(pol_raw.get("hard_max_peak_taxel", 1850.0)),
             hard_max_torque_nm=float(pol_raw.get("hard_max_torque_nm", 6.0)),
+            stepless_auto_mode=bool(pol_raw.get("stepless_auto_mode", False)),
+            gravity_feedforward_enabled=bool(pol_raw.get("gravity_feedforward_enabled", True)),
+            gravity_feedforward_safety_factor=float(pol_raw.get("gravity_feedforward_safety_factor", 1.4)),
+            gravity_feedforward_min_weight_n=float(pol_raw.get("gravity_feedforward_min_weight_n", 0.25)),
+            gravity_feedforward_max_weight_n=float(pol_raw.get("gravity_feedforward_max_weight_n", 25.0)),
+            gravity_feedforward_samples=int(pol_raw.get("gravity_feedforward_samples", 8)),
+            auto_grasp_overrides=dict(pol_raw.get("auto_grasp_overrides") or {}),
         )
 
         mem_raw = raw.get("memory") or {}

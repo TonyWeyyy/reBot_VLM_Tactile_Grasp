@@ -220,6 +220,7 @@ tactile:
   left_addr: 1
   right_addr: 1
   baudrate: 115200
+  # Default 50 Hz; CH343P supports 80-100 Hz polling (with frame deduplication) for Scheme 2 precursor slip
   sample_rate_hz: 50
   threshold: 20
 
@@ -237,8 +238,9 @@ tactile:
   force_calibration: null
 
   mock: false
-  preset: "standard"                 # 6 级预设: ultra_fragile / fragile / soft / standard / heavy / firm
-  enable_slip_guard: true            # 抬臂与搬运期间后台 50 Hz 主动防滑
+  preset: "standard"                 # "auto" (stepless) OR 6-level preset: ultra_fragile / fragile / soft / standard / heavy / firm
+  auto_grasp: {}                     # Optional AutoGraspConfig overrides (used when preset is "auto")
+  enable_slip_guard: true            # 抬臂与搬运期间后台 50-100 Hz 主动防滑
   fallback_on_error: true            # 传感器未插或串口异常时自动安全回退原版 GraspDriver
 
   # 抓稳后可选 2 cm 试探性微抬 + 滑移自动升档（设为 true 开启；对未知重量/满空瓶尤为有效）

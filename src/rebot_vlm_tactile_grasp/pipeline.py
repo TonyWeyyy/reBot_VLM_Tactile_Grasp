@@ -6,10 +6,11 @@ import time
 from dataclasses import dataclass
 from typing import Any, Optional, Sequence
 
-from rebot_tactile import GraspConfig, GraspResult, TestLiftConfig, TestLiftResult
+from rebot_tactile import GraspConfig, GraspPrior, GraspResult, TestLiftConfig, TestLiftResult
 
 from .backends import ImageInput, VLMBackend, create_vlm_backend
-from .config import VLMGraspConfig
+from .config import PolicyConfig, VLMGraspConfig
+from .gravity_feedforward import GravityFeedforwardConfig
 from .memory import GraspMemoryStore, normalize_object_key
 from .policy import ForcePolicyMapper
 from .schemas import (
@@ -60,9 +61,36 @@ _CN_EN_ALIASES: tuple[tuple[tuple[str, ...], tuple[str, ...]], ...] = (
 )
 
 
+_STEPLESS_AUTO_KEYWORDS = (
+    "无极",
+    "无级",
+    "自动感知",
+    "stepless",
+    "auto mode",
+    "preset auto",
+    "preset:auto",
+)
+
+_DISCRETE_PRESET_KEYWORDS = (
+    "ultra_fragile",
+    "fragile",
+    "soft",
+    "standard",
+    "heavy",
+    "firm",
+)
+
+
 def _has_explicit_force_override(text: str) -> bool:
     low = (text or "").lower()
     return any(kw in low for kw in _EXPLICIT_FORCE_KEYWORDS)
+
+
+def _requests_stepless_auto(text: str) -> bool:
+    low = (text or "").lower()
+    if any(kw in low for kw in _DISCRETE_PRESET_KEYWORDS):
+        return False
+    return any(kw in low for kw in _STEPLESS_AUTO_KEYWORDS)
 
 
 def _match_candidate_by_name(
@@ -104,6 +132,7 @@ class VLMGraspPlanResult:
     test_lift_config: TestLiftConfig
     selected_candidate: Optional[CandidateObject] = None
     memory_match: Optional[GraspMemoryEntry] = None
+    grasp_prior: Optional[GraspPrior] = None
 
 
 @dataclass
@@ -146,6 +175,7 @@ class VLMTactileGraspPipeline:
         *,
         candidates: Optional[Sequence[CandidateObject]] = None,
         is_bgr: bool = True,
+        stepless_auto: Optional[bool] = None,
     ) -> VLMGraspPlanResult:
         """Analyze scene + instruction with VLM & memory, returning actionable tactile configs."""
         cand_list = list(candidates or [])
@@ -186,10 +216,17 @@ class VLMTactileGraspPipeline:
             else None
         )
         use_mem = bool(self.config.memory.use_memory_bias and not _has_explicit_force_override(instruction))
+        eff_auto = stepless_auto if stepless_auto is not None else (True if _requests_stepless_auto(instruction) else None)
+        grasp_prior = self.mapper.build_grasp_prior(
+            assessment,
+            memory_match=mem_match,
+            use_memory_bias=use_mem,
+        )
         policy_plan, grasp_cfg, test_lift_cfg = self.mapper.build_plan(
             assessment,
             memory_match=mem_match,
             use_memory_bias=use_mem,
+            stepless_auto=eff_auto,
         )
 
         return VLMGraspPlanResult(
@@ -200,6 +237,7 @@ class VLMTactileGraspPipeline:
             test_lift_config=test_lift_cfg,
             selected_candidate=selected_cand,
             memory_match=mem_match,
+            grasp_prior=grasp_prior,
         )
 
     def plan_chat_turn(
@@ -211,6 +249,7 @@ class VLMTactileGraspPipeline:
         candidates: Optional[Sequence[CandidateObject]] = None,
         robot_status: Optional[dict] = None,
         is_bgr: bool = True,
+        stepless_auto: Optional[bool] = None,
     ) -> ChatTurnPlanResult:
         """Run one multi-turn conversational VLM turn and synthesize safety-clamped grasp/place plans."""
         cand_list = list(candidates or [])
@@ -256,10 +295,17 @@ class VLMTactileGraspPipeline:
                 else None
             )
             use_mem = bool(self.config.memory.use_memory_bias and not _has_explicit_force_override(user_message))
+            eff_auto = stepless_auto if stepless_auto is not None else (True if _requests_stepless_auto(user_message) else None)
+            grasp_prior = self.mapper.build_grasp_prior(
+                assessment,
+                memory_match=mem_match,
+                use_memory_bias=use_mem,
+            )
             policy_plan, grasp_cfg, test_lift_cfg = self.mapper.build_plan(
                 assessment,
                 memory_match=mem_match,
                 use_memory_bias=use_mem,
+                stepless_auto=eff_auto,
             )
             grasp_plan = VLMGraspPlanResult(
                 instruction=user_message,
@@ -269,6 +315,7 @@ class VLMTactileGraspPipeline:
                 test_lift_config=test_lift_cfg,
                 selected_candidate=selected_cand,
                 memory_match=mem_match,
+                grasp_prior=grasp_prior,
             )
 
         place_cand: Optional[CandidateObject] = None
@@ -300,8 +347,13 @@ class VLMTactileGraspPipeline:
         )
 
     @staticmethod
-    def apply_to_grasp_driver(grasp_driver: Any, plan_result: VLMGraspPlanResult) -> None:
-        """Apply synthesized `GraspConfig`, `kp_scale`, and `TestLiftConfig` onto a `TactileGraspDriverWrapper`."""
+    def apply_to_grasp_driver(
+        grasp_driver: Any,
+        plan_result: VLMGraspPlanResult,
+        *,
+        policy_cfg: Optional[PolicyConfig] = None,
+    ) -> None:
+        """Apply synthesized `GraspConfig`, `kp_scale`, `TestLiftConfig`, `GraspPrior`, and gravity-FF settings."""
         gcfg = plan_result.grasp_config
         prev_cfg = getattr(grasp_driver, "grasp_config", None)
         if prev_cfg is not None and getattr(prev_cfg, "slip_config", None) is not None:
@@ -320,6 +372,25 @@ class VLMTactileGraspPipeline:
         if ctrl is not None:
             ctrl.config = gcfg
 
+        # Attach Scheme 3 forward-compatible prior & gravity-feedforward metadata
+        setattr(grasp_driver, "_pending_grasp_prior", plan_result.grasp_prior)
+        setattr(
+            grasp_driver,
+            "_pending_friction_mu",
+            float(plan_result.grasp_prior.friction_mu_hint) if plan_result.grasp_prior is not None else 0.55,
+        )
+        if policy_cfg is not None:
+            ff_cfg = GravityFeedforwardConfig(
+                enabled=bool(policy_cfg.gravity_feedforward_enabled and plan_result.policy_plan.gravity_feedforward_enabled),
+                safety_factor=float(policy_cfg.gravity_feedforward_safety_factor),
+                min_weight_n=float(policy_cfg.gravity_feedforward_min_weight_n),
+                max_weight_n=float(policy_cfg.gravity_feedforward_max_weight_n),
+                sample_count=int(policy_cfg.gravity_feedforward_samples),
+            )
+        else:
+            ff_cfg = GravityFeedforwardConfig(enabled=bool(plan_result.policy_plan.gravity_feedforward_enabled))
+        setattr(grasp_driver, "_gravity_ff_config", ff_cfg)
+
     def record_execution_outcome(
         self,
         plan_result: VLMGraspPlanResult,
@@ -333,6 +404,7 @@ class VLMTactileGraspPipeline:
         final_force_override: Optional[float] = None,
         final_peak_taxel_override: Optional[float] = None,
         final_force_n_override: Optional[float] = None,
+        measured_weight_n: Optional[float] = None,
     ) -> Optional[GraspMemoryEntry]:
         """Persist real tactile stiffness, slip, and final force feedback into `GraspMemoryStore`."""
         if grasp_result is None:
@@ -379,6 +451,14 @@ class VLMTactileGraspPipeline:
         else:
             final_force_n = grasp_result.final_force_n
 
+        probe_res = getattr(grasp_result, "probe_result", None)
+        stiff_val = grasp_result.estimated_stiffness_adc_per_mm
+        if stiff_val is None and probe_res is not None:
+            stiff_val = getattr(probe_res, "apparent_stiffness_adc_per_mm", None)
+        buckled = bool(getattr(probe_res, "buckling_detected", False)) if probe_res is not None else False
+        firmness = getattr(probe_res, "firmness_score", None) if probe_res is not None else None
+        weight_n_val = float(measured_weight_n) if (measured_weight_n is not None and measured_weight_n > 0.0) else None
+
         entry = GraspMemoryEntry(
             timestamp=time.strftime("%Y-%m-%d %H:%M:%S"),
             object_key=normalize_object_key(plan_result.assessment.target_name),
@@ -390,12 +470,15 @@ class VLMTactileGraspPipeline:
             success=overall_ok,
             final_force=float(final_force),
             peak_taxel=float(peak_taxel),
-            measured_stiffness_adc_per_mm=grasp_result.estimated_stiffness_adc_per_mm,
+            measured_stiffness_adc_per_mm=stiff_val,
             measured_stiffness_class=grasp_result.stiffness_class,
             slipped=slipped,
             escalations=escalations,
             overshoot_releases=int(grasp_result.overshoot_releases),
             final_force_n=final_force_n,
+            measured_weight_n=weight_n_val,
+            buckling_detected=buckled,
+            firmness_score=float(firmness) if firmness is not None else None,
         )
         if self.memory.enabled:
             self.memory.record(entry)

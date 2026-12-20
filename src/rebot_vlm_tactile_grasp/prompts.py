@@ -56,12 +56,18 @@ def build_user_prompt(
                 if m.measured_stiffness_adc_per_mm is not None
                 else m.measured_stiffness_class
             )
+            extras = []
+            if m.measured_weight_n is not None and m.measured_weight_n > 0.0:
+                extras.append(f"weighed≈{m.measured_weight_n / 9.80665 * 1000.0:.0f}g")
+            if m.buckling_detected:
+                extras.append("buckled=True")
+            extra_txt = f", {', '.join(extras)}" if extras else ""
             parts.append(
                 f"  - object='{m.target_name}' (material={m.material}): "
                 f"started={m.initial_preset} -> final={m.final_preset}, "
                 f"F_final={m.final_force:.0f}, peak={m.peak_taxel:.0f}, "
                 f"measured_stiffness={stiff_str}, slipped={m.slipped}, "
-                f"escalations={m.escalations}, success={m.success}"
+                f"escalations={m.escalations}, success={m.success}{extra_txt}"
             )
 
     if include_schema_hint:
@@ -145,10 +151,16 @@ def build_chat_turn_prompt(
     if memory_entries:
         parts.append("\nRelevant real-robot tactile grasp memory:")
         for m in memory_entries:
+            extras = []
+            if m.measured_weight_n is not None and m.measured_weight_n > 0.0:
+                extras.append(f"weighed≈{m.measured_weight_n / 9.80665 * 1000.0:.0f}g")
+            if m.buckling_detected:
+                extras.append("buckled=True")
+            extra_txt = f", {', '.join(extras)}" if extras else ""
             parts.append(
                 f"  - '{m.target_name}' ({m.material}): {m.initial_preset}->{m.final_preset}, "
                 f"F={m.final_force:.0f}, stiff={m.measured_stiffness_class}, "
-                f"slipped={m.slipped}, success={m.success}"
+                f"slipped={m.slipped}, success={m.success}{extra_txt}"
             )
 
     if include_schema_hint:

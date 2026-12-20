@@ -85,6 +85,8 @@ def _cmd_check(args: argparse.Namespace) -> int:
 
 def _cmd_analyze(args: argparse.Namespace) -> int:
     cfg = _load_cfg(args)
+    if getattr(args, "stepless_auto", False):
+        cfg.policy.stepless_auto_mode = True
     pipe = VLMTactileGraspPipeline(cfg)
     plan_res = pipe.plan_grasp(args.image, args.instruction)
     output = {
@@ -92,8 +94,11 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
         "model": plan_res.assessment.raw_model,
         "latency_s": round(plan_res.assessment.latency_s, 3),
         "assessment": plan_res.assessment.to_dict(),
+        "grasp_prior": plan_res.policy_plan.grasp_prior_summary,
         "policy_plan": {
             "preset_name": plan_res.policy_plan.preset_name,
+            "stepless_auto": plan_res.policy_plan.stepless_auto,
+            "gravity_feedforward_enabled": plan_res.policy_plan.gravity_feedforward_enabled,
             "grasp_strategy": plan_res.policy_plan.grasp_strategy,
             "target_force": plan_res.policy_plan.target_force,
             "max_peak_taxel": plan_res.policy_plan.max_peak_taxel,
@@ -115,6 +120,8 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     cfg = _load_cfg(args)
     if not args.backend:
         cfg.active_backend = "mock"
+    if getattr(args, "stepless_auto", False):
+        cfg.policy.stepless_auto_mode = True
     pipe = VLMTactileGraspPipeline(cfg)
 
     fake_img = np.full((480, 640, 3), 230, dtype=np.uint8)
@@ -131,7 +138,7 @@ def _cmd_demo(args: argparse.Namespace) -> int:
         f"material={a.material} | fragility={a.fragility_score}/5 | strategy={p.grasp_strategy}"
     )
     print(
-        f"[Policy] preset={p.preset_name} target_force={p.target_force:.0f} "
+        f"[Policy] preset={p.preset_name} auto={p.stepless_auto} target_force={p.target_force:.0f} "
         f"peak<={p.max_peak_taxel:.0f} kp_scale={p.kp_scale:.2f} test_lift={p.enable_test_lift}"
     )
     print(f"[Reason] {a.reasoning}")
@@ -148,11 +155,31 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     )
     with DualTactileReader(left=left, right=right, sample_rate_hz=50.0) as reader:
         ctrl = TactileGraspController(reader, gripper, plan_res.grasp_config)
-        g_res = ctrl.grasp()
+        g_res = ctrl.grasp(prior=plan_res.grasp_prior)
         print(
             f"[Tactile] ok={g_res.success} pos={g_res.final_position_mm:.1f}mm "
             f"F={g_res.final_force:.0f} stiff={g_res.stiffness_class} releases={g_res.overshoot_releases}"
         )
+        if g_res.probe_result is not None:
+            pr = g_res.probe_result
+            print(
+                f"[AUTO PROBE] firmness={pr.firmness_score:.2f} buckled={pr.buckling_detected} "
+                f"relax={pr.relaxation_ratio:.2%} init_F={pr.recommended_init_force:.0f} "
+                f"hold_cap={pr.recommended_max_hold_force:.0f}"
+            )
+        sim_w = getattr(args, "simulate_weight_n", None)
+        measured_weight_n = None
+        if g_res.success and sim_w is not None and float(sim_w) > 0.0:
+            measured_weight_n = float(sim_w)
+            mu = float(plan_res.grasp_prior.friction_mu_hint) if plan_res.grasp_prior else 0.55
+            new_target = ctrl.apply_gravity_feedforward(
+                measured_weight_n,
+                friction_mu=mu,
+                safety_factor=cfg.policy.gravity_feedforward_safety_factor,
+            )
+            print(
+                f"[GravityFF] simulated W={measured_weight_n:.2f}N (mu={mu:.2f}) -> target_F={new_target:.0f}"
+            )
         tl_res = None
         if g_res.success and plan_res.test_lift_config.enabled:
             def _sim_lift() -> bool:
@@ -168,7 +195,12 @@ def _cmd_demo(args: argparse.Namespace) -> int:
                 f"escalations={tl_res.escalations} final_preset={tl_res.final_preset} "
                 f"F={tl_res.final_force:.0f}"
             )
-        entry = pipe.record_execution_outcome(plan_res, g_res, tl_res)
+        entry = pipe.record_execution_outcome(
+            plan_res,
+            g_res,
+            tl_res,
+            measured_weight_n=measured_weight_n,
+        )
         if entry is not None:
             print(f"[Memory] Saved lesson -> {pipe.memory.path} (total={len(pipe.memory)})")
         ctrl.release()
@@ -218,13 +250,16 @@ def main(argv: Optional[list[str]] = None) -> int:
     p_ana.add_argument("--backend", choices=("local", "dashscope", "gemini", "mock"), default=None)
     p_ana.add_argument("--model", default=None)
     p_ana.add_argument("--base-url", default=None)
+    p_ana.add_argument("--stepless-auto", action="store_true", help="Enable Scheme 3 stepless AUTO + GraspPrior mode")
     p_ana.set_defaults(func=_cmd_analyze)
 
-    p_demo = sub.add_parser("demo", help="Run full offline VLM -> 6-level tactile -> test-lift -> memory demo")
+    p_demo = sub.add_parser("demo", help="Run full offline VLM -> 6-level/AUTO tactile -> test-lift -> memory demo")
     p_demo.add_argument("--instruction", default="轻轻拿走那个浅蓝色的纸杯")
     p_demo.add_argument("--backend", choices=("local", "dashscope", "gemini", "mock"), default=None)
     p_demo.add_argument("--model", default=None)
     p_demo.add_argument("--base-url", default=None)
+    p_demo.add_argument("--stepless-auto", action="store_true", help="Use Scheme 3 stepless AUTO + GraspPrior mode")
+    p_demo.add_argument("--simulate-weight-n", type=float, default=None, help="Simulate lifted payload weight (N) for gravity feedforward")
     p_demo.add_argument("--simulate-slip", action="store_true", help="Inject slip during test-lift to see auto-escalation")
     p_demo.set_defaults(func=_cmd_demo)
 

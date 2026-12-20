@@ -61,6 +61,14 @@ policy:
   hard_max_target_force: 12500.0
   hard_max_peak_taxel: 1850.0
   hard_max_torque_nm: 6.0
+  # Scheme 3: VLM GraspPrior + stepless AUTO tactile probing + arm-torque gravity feedforward
+  stepless_auto_mode: false               # true -> use rebot_tactile GraspPreset.AUTO + GraspPrior fusion
+  gravity_feedforward_enabled: true       # Differential arm-torque payload estimation during 2 cm micro-lift
+  gravity_feedforward_safety_factor: 1.4
+  gravity_feedforward_min_weight_n: 0.25  # ~25 g deadband (ignores noise & empty cups)
+  gravity_feedforward_max_weight_n: 25.0
+  gravity_feedforward_samples: 8
+  auto_grasp_overrides: {}                # Optional AutoGraspConfig overrides when stepless_auto_mode is true
 
 # Persistent experience memory (learns true weight/stiffness across grasps)
 memory:

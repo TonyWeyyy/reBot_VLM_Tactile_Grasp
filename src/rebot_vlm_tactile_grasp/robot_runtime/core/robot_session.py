@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import inspect
 import time
 from typing import Any, Optional
 
 import numpy as np
 
+from rebot_vlm_tactile_grasp.gravity_feedforward import (
+    ArmGravityPayloadEstimator,
+    GravityFeedforwardConfig,
+)
 from rebot_vlm_tactile_grasp.robot_runtime.core.ik_planner import IkChecker
 
 
@@ -82,6 +87,23 @@ def _gripper_still_holding(grasp_driver: Any) -> bool:
     return True
 
 
+def _call_driver_grasp(grasp_driver: Any) -> bool:
+    """Invoke `grasp_driver.grasp(prior=...)` when supported, consuming `_pending_grasp_prior` once."""
+    prior = getattr(grasp_driver, "_pending_grasp_prior", None)
+    if hasattr(grasp_driver, "_pending_grasp_prior"):
+        setattr(grasp_driver, "_pending_grasp_prior", None)
+    if prior is not None:
+        try:
+            sig = inspect.signature(grasp_driver.grasp)
+            if "prior" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            ):
+                return bool(grasp_driver.grasp(prior=prior))
+        except (TypeError, ValueError):
+            pass
+    return bool(grasp_driver.grasp())
+
+
 def _log_tactile_grasp_result(prefix: str, grasp_driver: Any) -> None:
     res = getattr(grasp_driver, "last_grasp_result", None)
     if res is None:
@@ -99,6 +121,13 @@ def _log_tactile_grasp_result(prefix: str, grasp_driver: Any) -> None:
         f"bal={res.contact_balance:+.2f}{stiff_str}{rel_str} eccentric={res.eccentric_warning} "
         f"({res.reason})"
     )
+    pr = getattr(res, "probe_result", None)
+    if pr is not None:
+        print(
+            f"[{prefix}][AUTO PROBE] firmness={pr.firmness_score:.2f} "
+            f"buckled={pr.buckling_detected} relax={pr.relaxation_ratio:.2%} "
+            f"init_F={pr.recommended_init_force:.0f} hold_cap={pr.recommended_max_hold_force:.0f}"
+        )
 
 
 def _maybe_run_test_lift(
@@ -110,8 +139,9 @@ def _maybe_run_test_lift(
     arm: Any = None,
     n_joints: Optional[int] = None,
     prefix: str = "Grasp",
+    gravity_estimator: Optional[ArmGravityPayloadEstimator] = None,
 ) -> bool:
-    """Run optional 2 cm tactile test-lift + slip-triggered force escalation before full retreat.
+    """Run optional 2 cm tactile test-lift + differential arm-torque gravity feedforward.
 
     Returns True when test-lift is disabled/unavailable or succeeds; returns False only if the
     object slipped and lost contact during the micro-lift.
@@ -135,10 +165,45 @@ def _maybe_run_test_lift(
 
     lift_dur = max(0.0, float(getattr(tl_cfg, "lift_duration_s", 0.8)))
 
+    # Scheme 3: Capture static pre-lift arm joint-torque baseline for differential weighing
+    ff_cfg = getattr(grasp_driver, "_gravity_ff_config", None)
+    if ff_cfg is None:
+        ff_cfg = GravityFeedforwardConfig(enabled=True)
+    estimator = gravity_estimator
+    if estimator is None and ff_cfg.enabled and arm is not None:
+        estimator = ArmGravityPayloadEstimator(ff_cfg)
+    friction_mu = float(getattr(grasp_driver, "_pending_friction_mu", 0.55) or 0.55)
+    baseline = None
+    if hasattr(grasp_driver, "last_payload_estimate"):
+        setattr(grasp_driver, "last_payload_estimate", None)
+    if estimator is not None and ff_cfg.enabled and arm is not None:
+        try:
+            baseline = estimator.capture_baseline(arm, n_joints=n_joints, controller=controller)
+        except Exception as exc:
+            print(f"[{prefix}][GravityFF] Baseline capture skipped: {exc}")
+            baseline = None
+
     def _lift_fn() -> bool:
         if not controller.move_to_traj(xg, yg, target_z, rxg, ryg, rzg, duration=lift_dur):
             return False
         wait_motion(controller, lift_dur, extra=0.15 if lift_dur > 0.0 else 0.0, arm=arm, n_joints=n_joints)
+        if estimator is not None and baseline is not None and ff_cfg.enabled and arm is not None:
+            try:
+                est = estimator.estimate_lifted_payload(arm, baseline, n_joints=n_joints, controller=controller)
+                est = estimator.apply_feedforward(grasp_driver, est, friction_mu=friction_mu)
+                setattr(grasp_driver, "last_payload_estimate", est)
+                if est.valid:
+                    applied_str = (
+                        f" -> target_F={est.applied_target_force:.0f}"
+                        if est.applied_target_force is not None
+                        else ""
+                    )
+                    print(
+                        f"[{prefix}][GravityFF] W≈{est.estimated_weight_n:.2f}N "
+                        f"({est.estimated_mass_kg * 1000.0:.0f}g, mu={friction_mu:.2f}, {est.method}){applied_str}"
+                    )
+            except Exception as exc:
+                print(f"[{prefix}][GravityFF] Estimation skipped: {exc}")
         return True
 
     def _lower_fn() -> bool:
@@ -215,6 +280,21 @@ def _apply_tactile_yaml_overrides(
                     setattr(slip_cfg, key, val)
         if hasattr(gcfg, "slip_config"):
             gcfg.slip_config = slip_cfg
+
+    auto_overrides = tactile_raw.get("auto_grasp")
+    auto_cfg = getattr(gcfg, "auto_config", None)
+    if isinstance(auto_overrides, dict) and auto_cfg is not None:
+        for key, val in auto_overrides.items():
+            if hasattr(auto_cfg, key):
+                cur = getattr(auto_cfg, key)
+                if isinstance(cur, bool):
+                    setattr(auto_cfg, key, bool(val))
+                elif isinstance(cur, int) and not isinstance(cur, bool):
+                    setattr(auto_cfg, key, int(val))
+                elif isinstance(cur, float):
+                    setattr(auto_cfg, key, float(val))
+                else:
+                    setattr(auto_cfg, key, val)
 
 
 def wrap_grasp_driver_with_tactile(
@@ -403,7 +483,7 @@ def execute_grasp_sequence(
     wait_motion(controller, grasp_duration, arm=arm, n_joints=n_joints)
 
     print("[Grasp] Closing")
-    ok = bool(grasp_driver.grasp())
+    ok = _call_driver_grasp(grasp_driver)
     _log_tactile_grasp_result("Grasp", grasp_driver)
     if ok:
         ok = _maybe_run_test_lift(
@@ -502,7 +582,7 @@ def execute_pick_and_place_sequence(
     wait_motion(controller, grasp_duration, arm=arm, n_joints=n_joints)
 
     print("[Pick] Close gripper")
-    grasp_ok = bool(grasp_driver.grasp())
+    grasp_ok = _call_driver_grasp(grasp_driver)
     _log_tactile_grasp_result("Pick", grasp_driver)
     if grasp_ok:
         grasp_ok = _maybe_run_test_lift(

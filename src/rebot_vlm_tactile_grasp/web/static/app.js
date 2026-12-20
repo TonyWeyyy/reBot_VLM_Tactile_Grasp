@@ -111,8 +111,9 @@
 
     const rows = [];
     if (pending.preset) {
+      const modeTag = pending.stepless_auto ? " (AUTO 无极探针 + 先验融合)" : "";
       rows.push(
-        `触觉档位：<b>${pending.preset}</b>（目标力 ${Math.round(pending.target_force || 0)}，峰值 ≤ ${Math.round(
+        `触觉档位：<b>${pending.preset}${modeTag}</b>（目标力 ${Math.round(pending.target_force || 0)}，峰值 ≤ ${Math.round(
           pending.max_peak_taxel || 0
         )}）`
       );
@@ -494,7 +495,9 @@
             <div class="mono small" style="margin-top:4px;color:#93c5fd">
               ${m.initial_preset} → ${m.final_preset} | ok=${m.success} | F=${Math.round(m.final_force)} | peak=${Math.round(
             m.peak_taxel
-          )} | stiff=${m.measured_stiffness_class} | slipped=${m.slipped} | esc=${m.escalations}
+          )} | stiff=${m.measured_stiffness_class}${
+            m.measured_weight_n ? ` | W=${Number(m.measured_weight_n).toFixed(2)}N` : ""
+          }${m.buckling_detected ? " | buckled" : ""} | slipped=${m.slipped} | esc=${m.escalations}
             </div>
           </div>`
         )

@@ -123,6 +123,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--dry-run", action="store_true", help="Plan with VLM + AnyGrasp/IK without moving arm")
     p.add_argument("--move-ready", action="store_true", help="Move to ready observation pose in dry-run mode")
     p.add_argument("--confirm-motion", action="store_true", help="Require typing YES before arm/gripper motion")
+    p.add_argument("--stepless-auto", action="store_true", help="Enable Scheme 3 stepless AUTO + GraspPrior + gravity feedforward")
     p.add_argument("--no-tactile", action="store_true", help="Disable SEN0705 tactile sensors")
     return p.parse_args()
 
@@ -137,6 +138,8 @@ def main() -> int:
         model_override=args.model,
         base_url_override=args.base_url,
     )
+    if args.stepless_auto:
+        vlm_cfg.policy.stepless_auto_mode = True
     pipeline = VLMTactileGraspPipeline(vlm_cfg)
     ok_vlm, vlm_msg = pipeline.backend.health_check()
     print(f"[VLM] Backend check: {'OK' if ok_vlm else 'WARN'} -> {vlm_msg}")
@@ -482,8 +485,8 @@ def main() -> int:
             cv2.imshow(window_name, snap_disp)
             cv2.waitKey(1)
 
-            # 5) Apply VLM-synthesized tactile GraspConfig & TestLiftConfig onto live driver
-            pipeline.apply_to_grasp_driver(robot.grasp_driver, plan_res)
+            # 5) Apply VLM-synthesized tactile GraspConfig, GraspPrior, TestLiftConfig & gravity-FF onto live driver
+            pipeline.apply_to_grasp_driver(robot.grasp_driver, plan_res, policy_cfg=vlm_cfg.policy)
 
             # 6) Execute grasp + 2 cm test-lift + retreat
             prev_grasp_res = getattr(robot.grasp_driver, "last_grasp_result", None)
@@ -508,6 +511,12 @@ def main() -> int:
                     ctrl = getattr(robot.grasp_driver, "_controller", None)
                     latest_rd = getattr(robot.grasp_driver, "latest_tactile_reading", None)
                     still_holding = bool(robot.grasp_driver.is_holding()) if seq_ok else False
+                    payload_est = getattr(robot.grasp_driver, "last_payload_estimate", None)
+                    measured_w = (
+                        float(payload_est.estimated_weight_n)
+                        if payload_est is not None and getattr(payload_est, "valid", False)
+                        else None
+                    )
                     entry = pipeline.record_execution_outcome(
                         plan_res,
                         cur_grasp_res,
@@ -521,6 +530,7 @@ def main() -> int:
                         final_force_override=float(latest_rd.total_force) if latest_rd is not None else None,
                         final_peak_taxel_override=float(latest_rd.peak_taxel) if latest_rd is not None else None,
                         final_force_n_override=latest_rd.total_force_n if latest_rd is not None else None,
+                        measured_weight_n=measured_w,
                     )
                     if entry is not None:
                         print(

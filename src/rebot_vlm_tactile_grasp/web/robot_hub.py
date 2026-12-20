@@ -899,7 +899,7 @@ class RobotHub:
             l_mat = np.zeros((4, 8), dtype=np.float32)
             r_mat = np.zeros((4, 8), dtype=np.float32)
             if holding:
-                base_f = {"ultra_fragile": 310.0, "fragile": 500.0, "soft": 1500.0, "standard": 4600.0, "heavy": 6800.0, "firm": 9900.0}.get(preset, 1500.0)
+                base_f = {"auto": 1800.0, "ultra_fragile": 310.0, "fragile": 500.0, "soft": 1500.0, "standard": 4600.0, "heavy": 6800.0, "firm": 9900.0}.get(preset, 1500.0)
                 jitter = 1.0 + 0.03 * math.sin(self._mock_tick * 0.25)
                 peak = (base_f * 0.5 * jitter) / 4.2
                 for dr in (1, 2):
@@ -1220,6 +1220,8 @@ class RobotHub:
                     "max_peak_taxel": gp.policy_plan.max_peak_taxel if gp else None,
                     "test_lift": gp.policy_plan.enable_test_lift if gp else None,
                     "memory_applied": gp.policy_plan.memory_applied if gp else None,
+                    "stepless_auto": gp.policy_plan.stepless_auto if gp else False,
+                    "grasp_prior": gp.policy_plan.grasp_prior_summary if gp else None,
                     "place_target": (
                         tr.place_candidate.label
                         if tr.place_candidate is not None
@@ -1253,6 +1255,9 @@ class RobotHub:
                 "gripper": dict(self._gripper_state),
                 "tactile": {
                     **{k: v for k, v in self._tactile_state.items() if k not in ("left_matrix", "right_matrix")},
+                    "stepless_auto": bool(self.pipeline.mapper.cfg.stepless_auto_mode or self._active_preset == "auto"),
+                    "probe": self._extract_probe_telemetry(),
+                    "payload_estimate": self._extract_payload_telemetry(),
                     "hardware": dict(self._tactile_hw_info),
                 },
                 "force_history": list(self._force_history)[-60:],
@@ -1972,7 +1977,7 @@ class RobotHub:
         }
 
         if ap.action == "grasp" and gp is not None:
-            self.pipeline.apply_to_grasp_driver(self._robot.grasp_driver, gp)
+            self.pipeline.apply_to_grasp_driver(self._robot.grasp_driver, gp, policy_cfg=self.vlm_config.policy)
             prev_res = getattr(self._robot.grasp_driver, "last_grasp_result", None)
             seq_ok = execute_grasp_sequence(
                 self._robot.controller,
@@ -1998,6 +2003,12 @@ class RobotHub:
             if cur_res is not None and cur_res is not prev_res:
                 ctrl = getattr(self._robot.grasp_driver, "_controller", None)
                 rd = getattr(self._robot.grasp_driver, "latest_tactile_reading", None)
+                payload_est = getattr(self._robot.grasp_driver, "last_payload_estimate", None)
+                measured_w = (
+                    float(payload_est.estimated_weight_n)
+                    if payload_est is not None and getattr(payload_est, "valid", False)
+                    else None
+                )
                 entry = self.pipeline.record_execution_outcome(
                     gp,
                     cur_res,
@@ -2009,6 +2020,7 @@ class RobotHub:
                     final_force_override=float(rd.total_force) if rd is not None else None,
                     final_peak_taxel_override=float(rd.peak_taxel) if rd is not None else None,
                     final_force_n_override=rd.total_force_n if rd is not None else None,
+                    measured_weight_n=measured_w,
                 )
             if seq_ok and still_hold:
                 preset_done = entry.final_preset if entry else gp.policy_plan.preset_name
@@ -2016,7 +2028,7 @@ class RobotHub:
             return f"⚠️ 抓取「{gp.assessment.target_name}」未稳固持物（已记录经验），可调整目标或力度后重试。"
 
         if ap.action == "pick_and_place" and gp is not None:
-            self.pipeline.apply_to_grasp_driver(self._robot.grasp_driver, gp)
+            self.pipeline.apply_to_grasp_driver(self._robot.grasp_driver, gp, policy_cfg=self.vlm_config.policy)
             prev_res = getattr(self._robot.grasp_driver, "last_grasp_result", None)
             seq_ok = execute_pick_and_place_sequence(
                 self._robot.controller,
@@ -2040,6 +2052,12 @@ class RobotHub:
             entry = None
             if cur_res is not None and cur_res is not prev_res:
                 ctrl = getattr(self._robot.grasp_driver, "_controller", None)
+                payload_est = getattr(self._robot.grasp_driver, "last_payload_estimate", None)
+                measured_w = (
+                    float(payload_est.estimated_weight_n)
+                    if payload_est is not None and getattr(payload_est, "valid", False)
+                    else None
+                )
                 entry = self.pipeline.record_execution_outcome(
                     gp,
                     cur_res,
@@ -2048,6 +2066,7 @@ class RobotHub:
                     transport_slip_recoveries=int(getattr(ctrl, "slip_recoveries", 0)) if ctrl else 0,
                     transport_slip_escalations=int(getattr(ctrl, "slip_escalations", 0)) if ctrl else 0,
                     final_preset_override=getattr(getattr(ctrl, "config", None), "preset_name", None) if ctrl else None,
+                    measured_weight_n=measured_w,
                 )
             dest = rec.turn_result.place_candidate.label if rec.turn_result.place_candidate else (ap.place_target_name or "目标位置")
             if seq_ok:
@@ -2082,6 +2101,35 @@ class RobotHub:
     # ------------------------------------------------------------------
     # Runtime settings, backend switching & memory management
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Scheme 3 telemetry helpers & runtime settings
+    # ------------------------------------------------------------------
+    def _extract_probe_telemetry(self) -> Optional[Dict[str, Any]]:
+        if self._robot is None or self._robot.grasp_driver is None:
+            return None
+        res = getattr(self._robot.grasp_driver, "last_grasp_result", None)
+        pr = getattr(res, "probe_result", None) if res is not None else None
+        if pr is None:
+            return None
+        return {
+            "firmness_score": round(float(pr.firmness_score), 3),
+            "relative_stiffness": round(float(pr.relative_stiffness), 3),
+            "buckling_detected": bool(pr.buckling_detected),
+            "relaxation_ratio": round(float(pr.relaxation_ratio), 4),
+            "recommended_init_force": round(float(pr.recommended_init_force), 1),
+            "recommended_max_hold_force": round(float(pr.recommended_max_hold_force), 1),
+        }
+
+    def _extract_payload_telemetry(self) -> Optional[Dict[str, Any]]:
+        if self._robot is None or self._robot.grasp_driver is None:
+            return None
+        est = getattr(self._robot.grasp_driver, "last_payload_estimate", None)
+        if est is None:
+            return None
+        if hasattr(est, "to_dict"):
+            return est.to_dict()
+        return None
+
     def switch_backend(self, backend_name: str) -> Dict[str, Any]:
         self.pipeline.switch_backend(backend_name)
         self._refresh_vlm_health(force=True)
@@ -2104,15 +2152,18 @@ class RobotHub:
                 self.require_confirmation = bool(require_confirmation)
         if preset:
             p_enum = GraspPreset(str(preset).strip().lower())
+            is_auto = p_enum == GraspPreset.AUTO
+            self.pipeline.mapper.cfg.stepless_auto_mode = is_auto
             with self._state_lock:
                 self._active_preset = p_enum.value
             if self._robot is not None and hasattr(self._robot.grasp_driver, "set_preset"):
                 self._robot.grasp_driver.set_preset(p_enum)
-            self.log("info", f"Active tactile preset switched to: {p_enum.value}")
+            self.log("info", f"Active tactile preset switched to: {p_enum.value} (stepless_auto={is_auto})")
         return {
             "dry_run": self.dry_run,
             "require_confirmation": self.require_confirmation,
             "preset": self._active_preset,
+            "stepless_auto": bool(self.pipeline.mapper.cfg.stepless_auto_mode),
         }
 
     def clear_chat(self) -> None:

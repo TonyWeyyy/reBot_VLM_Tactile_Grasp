@@ -329,6 +329,9 @@ class ForcePolicyPlan:
     test_lift_max_escalations: int
     memory_applied: bool = False
     notes: List[str] = field(default_factory=list)
+    stepless_auto: bool = False
+    grasp_prior_summary: Optional[Dict[str, Any]] = None
+    gravity_feedforward_enabled: bool = True
 
 
 @dataclass
@@ -351,6 +354,9 @@ class GraspMemoryEntry:
     escalations: int = 0
     overshoot_releases: int = 0
     final_force_n: Optional[float] = None
+    measured_weight_n: Optional[float] = None
+    buckling_detected: bool = False
+    firmness_score: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -379,6 +385,13 @@ class GraspMemoryEntry:
             overshoot_releases=int(data.get("overshoot_releases", 0)),
             final_force_n=(
                 float(data["final_force_n"]) if data.get("final_force_n") is not None else None
+            ),
+            measured_weight_n=(
+                float(data["measured_weight_n"]) if data.get("measured_weight_n") is not None else None
+            ),
+            buckling_detected=bool(data.get("buckling_detected", False)),
+            firmness_score=(
+                float(data["firmness_score"]) if data.get("firmness_score") is not None else None
             ),
         )
 

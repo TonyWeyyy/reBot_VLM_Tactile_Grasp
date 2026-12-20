@@ -2,6 +2,18 @@
 
 All notable changes to `rebot-vlm-tactile-grasp` are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Scheme 3 — VLM `GraspPrior` Fusion, Stepless `AUTO` Mode & Arm-Torque Gravity Feedforward**:
+  - Added [`gravity_feedforward.py`](src/rebot_vlm_tactile_grasp/gravity_feedforward.py) (`GravityFeedforwardConfig`, `ArmTorqueSnapshot`, `ArmPayloadEstimate`, `estimate_weight_from_torque_delta`, `ArmGravityPayloadEstimator`) using Pinocchio `LOCAL_WORLD_ALIGNED` Z-row Jacobian differential weighing (verified against `RebotArmEndPose._loop_cb` positive gravity-compensation sign convention) with deadband/singularity guards and graceful fallback when Pinocchio is absent.
+  - Extended [`PolicyConfig`](src/rebot_vlm_tactile_grasp/config.py) and [`configs/vlm_grasp.yaml`](configs/vlm_grasp.yaml) with `stepless_auto_mode: false` (backward-compatible default), `gravity_feedforward_*`, and `auto_grasp_overrides`; documented `80–100 Hz` polling & `auto_grasp: {}` in [`configs/robot_hardware.yaml`](configs/robot_hardware.yaml).
+  - Added `ForcePolicyMapper.build_grasp_prior()` and `stepless_auto` support in `build_plan()` / `VLMTactileGraspPipeline.plan_grasp()` / `plan_chat_turn()` (also auto-triggered by `"无极"` / `"自动感知"` / `"stepless"` phrasing). Uncertain fragile opaque containers omit visual mass prior until lifted and weighed.
+  - Extended [`GraspMemoryEntry`](src/rebot_vlm_tactile_grasp/schemas.py) and VLM [`prompts.py`](src/rebot_vlm_tactile_grasp/prompts.py) with `measured_weight_n`, `buckling_detected`, and `firmness_score` feedback (backward-compatible with existing JSON memories).
+  - Wired single-shot `_pending_grasp_prior` forwarding, `[AUTO PROBE]` logging, and pre/post-lift differential weighing + `apply_gravity_feedforward()` into [`robot_session.py`](src/rebot_vlm_tactile_grasp/robot_runtime/core/robot_session.py), [`scripts/run_vlm_grasp.py`](scripts/run_vlm_grasp.py), and [`web/robot_hub.py`](src/rebot_vlm_tactile_grasp/web/robot_hub.py).
+  - Added Web Console **`AUTO`** pill button, approval card `AUTO 无极探针` tag, `/api/state` `tactile.stepless_auto` / `tactile.probe` / `tactile.payload_estimate` telemetry, and memory modal weight/buckling badges.
+  - Added CLI flags `--stepless-auto` (`analyze`, `demo`, `run_vlm_grasp.py`) and `--simulate-weight-n` (`demo`), plus [`examples/03_scheme3_vlm_auto_gravity_demo.py`](examples/03_scheme3_vlm_auto_gravity_demo.py) and [`tests/test_scheme3_prior_and_gravity_feedforward.py`](tests/test_scheme3_prior_and_gravity_feedforward.py) (`30 passed` total).
+
 ## [2.0.1] - 2026-12-18
 
 ### Changed
